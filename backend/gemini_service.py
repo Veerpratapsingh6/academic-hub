@@ -38,12 +38,14 @@ def ask_gemini(question: str) -> str:
 
             is_temporary_error = (
                 "503" in error_message
+                or "504" in error_message
                 or "429" in error_message
                 or "unavailable" in error_message
+                or "deadline_exceeded" in error_message
                 or "resource_exhausted" in error_message
                 or "too many requests" in error_message
             )
-
+            
             if not is_temporary_error or attempt == max_attempts - 1:
                 raise
 

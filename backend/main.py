@@ -59,34 +59,42 @@ def extract_pdf_text(file_path: str) -> str:
     reader = PdfReader(file_path)
 
     extracted_text = []
+    ocr_pages = 0
 
     with pymupdf.open(file_path) as pdf_document:
         for page_number, page in enumerate(reader.pages, start=1):
             page_text = page.extract_text() or ""
 
-            if not page_text.strip():
+            
+            if len(page_text.strip()) < 100:
+                ocr_pages += 1
                 pdf_page = pdf_document[page_number - 1]
-
+            
                 pix = pdf_page.get_pixmap(
                     matrix=pymupdf.Matrix(2, 2),
                     alpha=False
                 )
-
+            
                 image = Image.frombytes(
                     "RGB",
                     [pix.width, pix.height],
                     pix.samples
                 )
-
-                page_text = pytesseract.image_to_string(
+            
+                ocr_text = pytesseract.image_to_string(
                     image,
-                    lang="eng"
+                    lang="eng+hin"
                 )
+            
+                if len(ocr_text.strip()) > len(page_text.strip()):
+                    page_text = ocr_text
+            
 
             if page_text.strip():
                 extracted_text.append(
                     f"[Page {page_number}]\n{page_text.strip()}"
                 )
+    print(f"Total pages processed for OCR: {ocr_pages}")
 
     return "\n\n".join(extracted_text).strip()
 
