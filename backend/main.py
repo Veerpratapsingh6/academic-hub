@@ -1,6 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, Response, Request
 from fastapi.responses import FileResponse
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import func, distinct
@@ -11,16 +10,21 @@ from fastapi_mail import MessageType
 from pydantic import EmailStr
 import secrets
 import hashlib
+import hmac
 from email_config import conf
 
+import io
+import zipfile
+import uuid
 import os
+import mimetypes
 import jwt
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 
-from database import engine, Base, get_db
+from database import engine, Base, get_db, SessionLocal
 import models
-from gemini_service import ask_gemini
+from gemini_service import ask_gemini, get_embedding
 from pypdf import PdfReader
 
 from schemas import (
@@ -50,6 +54,65 @@ JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
 JWT_ALGORITHM = "HS256"
 
 app = FastAPI()
+
+@app.middleware("http")
+async def csrf_protection(request: Request, call_next):
+
+    if request.method in ["POST", "PUT", "PATCH", "DELETE"]:
+
+        origin = request.headers.get("origin")
+
+        allowed_origins = {
+            "http://localhost:5173",
+            "http://localhost:8000"
+        }
+        
+        if origin not in allowed_origins:
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Invalid request origin"}
+            )
+
+        if request.url.path != "/login":
+
+            has_auth_cookie = (
+                request.cookies.get("access_token")
+                or request.cookies.get("refresh_token")
+            )
+
+            if has_auth_cookie:
+                try:
+                    validate_csrf(request)
+                except HTTPException as exc:
+                    return JSONResponse(
+                        status_code=exc.status_code,
+                        content={"detail": exc.detail}
+                    )
+
+    return await call_next(request)
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "connect-src 'self' http://localhost:8000 http://localhost:5173 ws://localhost:5173; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'none'; "
+        "form-action 'self';"
+    )
+
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+
+    return response
 
 @lru_cache(maxsize=32)
 def get_cached_pdf_text(file_path: str, modified_time: float) -> str:
@@ -99,6 +162,113 @@ def extract_pdf_text(file_path: str) -> str:
     return "\n\n".join(extracted_text).strip()
 
 
+def create_text_chunks(
+    pdf_text: str,
+    chunk_size: int = 1000,
+    overlap: int = 200
+) -> list[dict]:
+
+    chunks = []
+
+    pages = pdf_text.split("[Page ")
+
+    for page in pages:
+        if not page.strip():
+            continue
+
+        page_number_text, separator, page_text = page.partition("]")
+
+        if not separator:
+            continue
+
+        page_number = int(page_number_text.strip())
+        page_text = page_text.strip()
+
+        start = 0
+
+        while start < len(page_text):
+            end = start + chunk_size
+
+            chunk_text = page_text[start:end].strip()
+
+            if chunk_text:
+                chunks.append({
+                    "page_number": page_number,
+                    "chunk_text": chunk_text
+                })
+
+            if end >= len(page_text):
+                break
+
+            start = end - overlap
+
+    return chunks
+
+
+def process_document_background(document_id: int, file_path: str):
+
+    db = SessionLocal()
+
+    try:
+        if not file_path.lower().endswith(".pdf"):
+            return
+
+        pdf_text = get_cached_pdf_text(
+            file_path,
+            os.path.getmtime(file_path)
+        )
+
+        if not pdf_text:
+            print(f"Document {document_id}: No PDF text found.")
+            return
+
+        chunks = create_text_chunks(pdf_text)
+
+        if not chunks:
+            print(f"Document {document_id}: No chunks created.")
+            return
+
+        document_chunks = []
+
+        for index, chunk in enumerate(chunks):
+
+            embedding = get_embedding(
+                chunk["chunk_text"],
+                task_type="RETRIEVAL_DOCUMENT"
+            )
+
+            document_chunks.append(
+                models.DocumentChunk(
+                    document_id=document_id,
+                    chunk_index=index,
+                    page_number=chunk["page_number"],
+                    chunk_text=chunk["chunk_text"],
+                    embedding=embedding
+                )
+            )
+
+        db.query(models.DocumentChunk).filter(
+            models.DocumentChunk.document_id == document_id
+        ).delete(synchronize_session=False)
+
+        db.add_all(document_chunks)
+        db.commit()
+
+        print(
+            f"Document {document_id}: "
+            f"{len(document_chunks)} chunks processed successfully."
+        )
+
+    except Exception as e:
+        db.rollback()
+        print(f"Document {document_id} processing failed: {e}")
+
+    finally:
+        db.close()
+
+
+
+
 class CommentCreate(BaseModel):
     text: str
 
@@ -130,16 +300,19 @@ app.add_middleware(
     expose_headers=["Content-Disposition"],
 )
 
-security = HTTPBearer()
+
 
 password_hash = PasswordHash.recommended()
 
 
-def create_access_token(user_id: int):
+
+def create_access_token(user_id: int, db: Session):
     expire = datetime.now(timezone.utc) + timedelta(minutes=30)
+    token_jti = str(uuid.uuid4())
 
     payload = {
         "sub": str(user_id),
+        "jti": token_jti,
         "exp": expire
     }
 
@@ -149,9 +322,20 @@ def create_access_token(user_id: int):
         algorithm=JWT_ALGORITHM
     )
 
+    access_token_record = models.AccessToken(
+        user_id=user_id,
+        token_jti=token_jti,
+        expires_at=expire
+    )
+
+    db.add(access_token_record)
+    db.commit()
+
     return token
 
-def verify_access_token(token: str):
+
+
+def verify_access_token(token: str, db: Session):
 
     try:
         payload = jwt.decode(
@@ -161,11 +345,26 @@ def verify_access_token(token: str):
         )
 
         user_id = payload.get("sub")
+        token_jti = payload.get("jti")
 
-        if user_id is None:
+        if user_id is None or token_jti is None:
             raise HTTPException(
                 status_code=401,
                 detail="Invalid token"
+            )
+
+        access_token_record = db.query(models.AccessToken).filter(
+            models.AccessToken.token_jti == token_jti
+        ).first()
+
+        if (
+            access_token_record is None
+            or access_token_record.revoked_at is not None
+            or access_token_record.user_id != int(user_id)
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="Access token revoked or invalid"
             )
 
         return int(user_id)
@@ -182,12 +381,98 @@ def verify_access_token(token: str):
             detail="Invalid token"
         )
 
+def create_refresh_token():
+    return secrets.token_urlsafe(64)
+
+
+def hash_refresh_token(token: str):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+
+def create_and_store_refresh_token(
+    user_id: int,
+    db: Session,
+    family_id: str = None
+):
+    token = create_refresh_token()
+
+    if family_id is None:
+        family_id = secrets.token_urlsafe(32)
+
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+
+    refresh_record = models.RefreshToken(
+        user_id=user_id,
+        token_hash=hash_refresh_token(token),
+        family_id=family_id,
+        expires_at=expires_at
+    )
+
+    db.add(refresh_record)
+    db.commit()
+
+    return token, family_id
+
+def create_csrf_token():
+    return secrets.token_urlsafe(32)
+
+def set_csrf_cookie(response: Response):
+    csrf_token = create_csrf_token()
+
+    response.set_cookie(
+        key="csrf_token",
+        value=csrf_token,
+        httponly=False,
+        secure=False,
+        samesite="lax",
+        max_age=604800,
+        path="/"
+    )
+
+def validate_csrf(request: Request):
+    origin = request.headers.get("origin")
+
+    allowed_origins = {
+        "http://localhost:5173",
+        "http://localhost:8000"
+    }
+    
+    if origin not in allowed_origins:
+        raise HTTPException(
+            status_code=403,
+            detail="Invalid request origin"
+        )
+
+    csrf_cookie = request.cookies.get("csrf_token")
+    csrf_header = request.headers.get("X-CSRF-Token")
+
+    if (
+        not csrf_cookie
+        or not csrf_header
+        or not hmac.compare_digest(csrf_cookie, csrf_header)
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="CSRF validation failed"
+        )
+
+from fastapi.responses import JSONResponse
+
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    request: Request,
     db: Session = Depends(get_db)
 ):
-    user_id = verify_access_token(credentials.credentials)
+    token = request.cookies.get("access_token")
+
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated"
+        )
+
+    user_id = verify_access_token(token, db)
 
     user = db.query(models.User).filter(
         models.User.id == user_id
@@ -200,6 +485,17 @@ def get_current_user(
         )
 
     return user
+
+@app.get("/auth/me")
+def get_me(current_user: models.User = Depends(get_current_user)):
+    return {
+        "id": current_user.id,
+        "name": current_user.name,
+        "email": current_user.email,
+        "department": current_user.department,
+        "year": current_user.year,
+        "college": current_user.college
+    }
 
 
 Base.metadata.create_all(bind=engine)
@@ -245,7 +541,11 @@ def register(user: UserCreate, db: Session = Depends(get_db)):
 
 
 @app.post("/login")
-def login(user: UserLogin, db: Session = Depends(get_db)):
+def login(
+    user: UserLogin,
+    response: Response,
+    db: Session = Depends(get_db)
+):
 
     existing_user = db.query(models.User).filter(
         models.User.email == user.email
@@ -268,18 +568,214 @@ def login(user: UserLogin, db: Session = Depends(get_db)):
             detail="Invalid email or password"
         )
 
-    token = create_access_token(existing_user.id)
+    token = create_access_token(existing_user.id, db)
+    refresh_token, family_id = create_and_store_refresh_token(
+        existing_user.id,
+        db
+    )
 
+    response.set_cookie(
+        key="access_token",
+        value=token,
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        max_age=1800,
+        path="/"
+    )
+
+    response.set_cookie(
+        key="refresh_token",
+        value=refresh_token,
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        max_age=604800,
+        path="/"
+    )
+
+    set_csrf_cookie(response)
+    
     return {
-    "message": "Login successful",
-    "access_token": token,
-    "token_type": "bearer",
-    "user": {
-        "id": existing_user.id,
-        "name": existing_user.name,
-        "email": existing_user.email
+        "message": "Login successful",
+        "user": {
+            "id": existing_user.id,
+            "name": existing_user.name,
+            "email": existing_user.email
+        }
     }
-}
+
+
+@app.post("/auth/refresh")
+def refresh_access_token(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    origin = request.headers.get("origin")
+
+    if origin != "http://localhost:5173":
+        raise HTTPException(
+            status_code=403,
+            detail="Invalid request origin"
+        )
+
+    refresh_token = request.cookies.get("refresh_token")
+
+    if not refresh_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Refresh token missing"
+        )
+
+    token_hash = hash_refresh_token(refresh_token)
+
+    stored_token = db.query(models.RefreshToken).filter(
+        models.RefreshToken.token_hash == token_hash
+    ).first()
+
+    if not stored_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid refresh token"
+        )
+
+    if stored_token.revoked_at is not None:
+        db.query(models.RefreshToken).filter(
+            models.RefreshToken.family_id == stored_token.family_id
+        ).update(
+            {"revoked_at": datetime.now(timezone.utc)},
+            synchronize_session=False
+        )
+        db.commit()
+
+        raise HTTPException(
+            status_code=401,
+            detail="Refresh token reuse detected. Please login again."
+        )
+
+    if stored_token.expires_at <= datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=401,
+            detail="Refresh token expired"
+        )
+
+    user_id = stored_token.user_id
+    family_id = stored_token.family_id
+
+    stored_token.revoked_at = datetime.now(timezone.utc)
+    db.commit()
+
+    new_refresh_token, _ = create_and_store_refresh_token(
+        user_id,
+        db,
+        family_id
+    )
+
+    new_access_token = create_access_token(user_id, db)
+
+    response.set_cookie(
+        key="access_token",
+        value=new_access_token,
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        max_age=1800,
+        path="/"
+    )
+
+    response.set_cookie(
+        key="refresh_token",
+        value=new_refresh_token,
+        httponly=True,
+        secure=False,
+        samesite="lax",
+        max_age=604800,
+        path="/"
+    )
+
+    return {"message": "Token refreshed successfully"}
+
+
+@app.post("/logout")
+def logout(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    refresh_token = request.cookies.get("refresh_token")
+
+    if refresh_token:
+        token_hash = hash_refresh_token(refresh_token)
+
+        stored_token = db.query(models.RefreshToken).filter(
+            models.RefreshToken.token_hash == token_hash
+        ).first()
+
+        if stored_token and stored_token.revoked_at is None:
+            db.query(models.RefreshToken).filter(
+                models.RefreshToken.family_id == stored_token.family_id,
+                models.RefreshToken.revoked_at.is_(None)
+            ).update(
+                {"revoked_at": datetime.now(timezone.utc)},
+                synchronize_session=False
+            )
+            db.commit()
+
+        
+    access_token = request.cookies.get("access_token")
+
+    if access_token:
+        try:
+            payload = jwt.decode(
+                access_token,
+                JWT_SECRET_KEY,
+                algorithms=[JWT_ALGORITHM]
+            )
+
+            token_jti = payload.get("jti")
+
+            if token_jti:
+                stored_access_token = db.query(
+                    models.AccessToken
+                ).filter(
+                    models.AccessToken.token_jti == token_jti
+                ).first()
+
+                if stored_access_token and stored_access_token.revoked_at is None:
+                    stored_access_token.revoked_at = datetime.now(timezone.utc)
+                    db.commit()
+
+        except jwt.InvalidTokenError:
+            pass
+
+
+    response.delete_cookie(
+        key="access_token",
+        path="/",
+        httponly=True,
+        secure=False,
+        samesite="lax"
+    )
+
+    response.delete_cookie(
+        key="refresh_token",
+        path="/",
+        httponly=True,
+        secure=False,
+        samesite="lax"
+    )
+
+    response.delete_cookie(
+        key="csrf_token",
+        path="/",
+        secure=False,
+        samesite="lax"
+    )
+
+    return {"message": "Logout successful"}
+
+
 
 @app.get("/profile")
 def profile(current_user=Depends(get_current_user)):
@@ -478,6 +974,7 @@ def submit_document_rating(
 
 @app.post("/documents/upload")
 def upload_document(
+    background_tasks: BackgroundTasks,
     title: str = Form(...),
     subject: str = Form(...),
     description: str = Form(...),
@@ -488,6 +985,20 @@ def upload_document(
     allowed_extensions = {".pdf", ".doc", ".docx"}
 
     file_extension = os.path.splitext(file.filename)[1].lower()
+
+    mime_type, _ = mimetypes.guess_type(file.filename)
+
+    allowed_mime_types = {
+        ".pdf": "application/pdf",
+        ".doc": "application/msword",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    }
+
+    if mime_type != allowed_mime_types.get(file_extension):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid file type."
+        )
 
     if file_extension not in allowed_extensions:
         raise HTTPException(
@@ -501,12 +1012,28 @@ def upload_document(
             detail="All fields are required."
         )
 
-    file_content = file.file.read()
+    MAX_FILE_SIZE = 50 * 1024 * 1024
 
-    if len(file_content) > 50 * 1024 * 1024:
+    file_content = file.file.read(MAX_FILE_SIZE + 1)
+    
+    if len(file_content) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=400,
             detail="File size must not exceed 50 MB."
+        )
+
+    file_signatures = {
+        ".pdf": lambda content: content.startswith(b"%PDF-"),
+        ".doc": lambda content: content.startswith(
+            bytes.fromhex("D0CF11E0A1B11AE1")
+        ),
+        ".docx": is_valid_docx
+    }
+
+    if not file_signatures[file_extension](file_content):
+        raise HTTPException(
+            status_code=400,
+            detail="File content does not match the selected file type."
         )
 
     safe_filename = f"{datetime.now(timezone.utc).timestamp()}_{os.path.basename(file.filename)}"
@@ -538,6 +1065,13 @@ def upload_document(
     finally:
         file.file.close()
 
+    if file_extension == ".pdf":
+        background_tasks.add_task(
+            process_document_background,
+            new_document.id,
+            file_path
+        )
+
     return {
         "message": "Document uploaded successfully!",
         "document": {
@@ -548,6 +1082,19 @@ def upload_document(
             "user_id": new_document.user_id
         }
     }
+
+def is_valid_docx(content: bytes) -> bool:
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as docx:
+            files = docx.namelist()
+
+            return (
+                "[Content_Types].xml" in files
+                and "word/document.xml" in files
+            )
+
+    except (zipfile.BadZipFile, OSError):
+        return False
 
 
 @app.get("/documents")
@@ -609,19 +1156,11 @@ def update_document(
             detail="You can only edit your own documents."
         )
 
-    if (
-        not updated_data.title.strip()
-        or not updated_data.subject.strip()
-        or not updated_data.description.strip()
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Title, subject, and description cannot be empty."
-        )
+    
 
-    document.title = updated_data.title.strip()
-    document.subject = updated_data.subject.strip()
-    document.description = updated_data.description.strip()
+    document.title = updated_data.title
+    document.subject = updated_data.subject
+    document.description = updated_data.description
 
     db.commit()
     db.refresh(document)
@@ -826,8 +1365,7 @@ def create_comment(
 
     text = comment_data.text.strip()
 
-    if not text:
-        raise HTTPException(status_code=400, detail="Comment cannot be empty.")
+    text = comment_data.text
 
     new_comment = models.Comment(
         text=text,

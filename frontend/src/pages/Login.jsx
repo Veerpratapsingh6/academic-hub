@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "react-router-dom"
 import { useState } from "react"
-import axios from "axios"
+import api from "../api"
 import { useAuth } from "../context/AuthContext"
 
 function Login() {
@@ -69,15 +69,15 @@ function Login() {
 }
 
 try {
-  const response = await axios.post(
-    "http://127.0.0.1:8000/login",
-    {
-      email: email,
-      password: password
-    }
-  )
+ await api.post(
+  "/login",
+  {
+    email: email,
+    password: password
+  }
+)
 
-  login(response.data.access_token)
+login()
 
   console.log("Login successful")
 

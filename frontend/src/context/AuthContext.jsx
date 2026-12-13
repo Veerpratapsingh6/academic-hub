@@ -1,39 +1,56 @@
 
 import { createContext, useContext, useEffect, useState } from "react"
+import api from "../api"
 
 const AuthContext = createContext()
 
 export function AuthProvider({ children }) {
-  const [isLoggedIn, setIsLoggedIn] = useState(
-    Boolean(localStorage.getItem("access_token"))
-  )
+  const [isLoggedIn, setIsLoggedIn] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-  const handleUnauthorized = () => {
-    localStorage.removeItem("access_token")
-    setIsLoggedIn(false)
-    window.location.href = "/login"
-  }
+    const checkAuth = async () => {
+      try {
+        await api.get("/auth/me")
+        setIsLoggedIn(true)
+      } catch (error) {
+        setIsLoggedIn(false)
+      } finally {
+        setIsLoading(false)
+      }
+    }
 
-  window.addEventListener("auth-unauthorized", handleUnauthorized)
+    checkAuth()
 
-  return () => {
-    window.removeEventListener("auth-unauthorized", handleUnauthorized)
-  }
-}, [])
+    const handleUnauthorized = () => {
+      setIsLoggedIn(false)
+    }
 
-  const login = (token) => {
-    localStorage.setItem("access_token", token)
+    window.addEventListener("auth-unauthorized", handleUnauthorized)
+
+    return () => {
+      window.removeEventListener("auth-unauthorized", handleUnauthorized)
+    }
+  }, [])
+
+  const login = () => {
     setIsLoggedIn(true)
   }
 
-  const logout = () => {
-    localStorage.removeItem("access_token")
-    setIsLoggedIn(false)
+  const logout = async () => {
+    try {
+      await api.post("/logout")
+    } catch (error) {
+      console.error("Logout failed:", error)
+    } finally {
+      setIsLoggedIn(false)
+    }
   }
 
   return (
-    <AuthContext.Provider value={{ isLoggedIn, login, logout }}>
+    <AuthContext.Provider
+      value={{ isLoggedIn, isLoading, login, logout }}
+    >
       {children}
     </AuthContext.Provider>
   )

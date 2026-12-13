@@ -93,3 +93,43 @@ class DocumentUpdate(BaseModel):
     subject: str
     description: str
 
+    @field_validator("title", "subject", "description")
+    @classmethod
+    def validate_text_fields(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("This field cannot be empty.")
+
+        if len(value) > 5000:
+            raise ValueError("Text cannot exceed 5000 characters.")
+
+        return value
+
+class CommentCreate(BaseModel):
+    text: str
+
+    @field_validator("text")
+    @classmethod
+    def validate_comment(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Comment cannot be empty.")
+
+        if len(value) > 2000:
+            raise ValueError("Comment cannot exceed 2000 characters.")
+
+        return value
+
+class RatingCreate(BaseModel):
+    rating: int
+
+    @field_validator("rating")
+    @classmethod
+    def validate_rating(cls, value):
+        if value < 1 or value > 5:
+            raise ValueError("Rating must be between 1 and 5.")
+
+        return value
+

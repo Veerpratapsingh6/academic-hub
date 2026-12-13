@@ -2,27 +2,68 @@
 import axios from "axios"
 
 const api = axios.create({
-  baseURL: "http://127.0.0.1:8000"
+  baseURL: "http://localhost:8000",
+  withCredentials: true
 })
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("access_token")
+  const csrfToken = document.cookie
+    .split("; ")
+    .find((row) => row.startsWith("csrf_token="))
+    ?.split("=")[1]
 
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
+  if (csrfToken) {
+    config.headers["X-CSRF-Token"] = csrfToken
   }
 
   return config
 })
 
+let refreshPromise = null
+
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      window.dispatchEvent(new Event("auth-unauthorized"))
+
+  async (error) => {
+    const originalRequest = error.config
+
+    if (error.response?.status !== 401 || !originalRequest) {
+      return Promise.reject(error)
     }
 
-    return Promise.reject(error)
+    const url = originalRequest.url
+
+    // Login aur refresh errors par automatic logout nahi karna
+    if (
+      url === "/login" ||
+      url === "/auth/refresh" ||
+      url === "/logout"
+    ) {
+      return Promise.reject(error)
+    }
+
+    if (originalRequest._retry) {
+      window.dispatchEvent(new Event("auth-unauthorized"))
+      return Promise.reject(error)
+    }
+
+    originalRequest._retry = true
+
+    try {
+      if (!refreshPromise) {
+        refreshPromise = api.post("/auth/refresh").finally(() => {
+          refreshPromise = null
+        })
+      }
+
+      await refreshPromise
+
+      return api(originalRequest)
+
+    } catch (refreshError) {
+      window.dispatchEvent(new Event("auth-unauthorized"))
+      return Promise.reject(refreshError)
+    }
   }
 )
 

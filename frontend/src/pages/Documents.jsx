@@ -1,5 +1,5 @@
 import { useState,useEffect } from "react"
-import axios from "axios"
+import api from "../api"
 import DocumentCard from "../components/DocumentCard"
 import SearchBar from "../components/SearchBar"
 
@@ -20,11 +20,7 @@ function Documents() {
     const [error, setError] = useState("")
     
     const fetchDocuments = () => {
-  axios.get("http://127.0.0.1:8000/documents", {
-    headers: {
-      Authorization: `Bearer ${localStorage.getItem("access_token")}`
-    }
-  })
+  api.get("/documents")
     .then((response) => {
       setDocuments(response.data.documents)
       setError("")

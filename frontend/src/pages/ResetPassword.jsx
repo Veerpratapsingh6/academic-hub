@@ -1,7 +1,7 @@
 
 import { useState } from "react"
 import { Link, useSearchParams, useNavigate } from "react-router-dom"
-import axios from "axios"
+import api from "../api"
 
 function ResetPassword() {
   const [searchParams] = useSearchParams()
@@ -59,8 +59,8 @@ function ResetPassword() {
     try {
       setLoading(true)
 
-      const response = await axios.post(
-        "http://127.0.0.1:8000/reset-password",
+      const response = await api.post(
+        "/reset-password",
         {
           token: token,
           new_password: password

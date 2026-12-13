@@ -2,6 +2,7 @@
 import os
 import time
 import random
+import math
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -53,4 +54,29 @@ def ask_gemini(question: str) -> str:
             time.sleep(wait_time)
 
     return "No response generated."
+
+def get_embedding(text: str, task_type: str = "RETRIEVAL_DOCUMENT") -> list[float]:
+
+    response = client.models.embed_content(
+        model="gemini-embedding-001",
+        contents=text,
+        config=types.EmbedContentConfig(
+            task_type=task_type,
+            output_dimensionality=768
+        )
+    )
+
+    embedding = response.embeddings[0].values
+
+    # Normalize embedding vector
+    magnitude = math.sqrt(sum(value * value for value in embedding))
+
+    if magnitude == 0:
+        raise ValueError("Embedding vector has zero magnitude.")
+
+    normalized_embedding = [
+        value / magnitude for value in embedding
+    ]
+
+    return normalized_embedding
 
