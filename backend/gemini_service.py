@@ -80,3 +80,42 @@ def get_embedding(text: str, task_type: str = "RETRIEVAL_DOCUMENT") -> list[floa
 
     return normalized_embedding
 
+
+def get_embeddings(
+    texts: list[str],
+    task_type: str = "RETRIEVAL_DOCUMENT"
+) -> list[list[float]]:
+
+    if not texts:
+        return []
+
+    response = client.models.embed_content(
+        model="gemini-embedding-001",
+        contents=texts,
+        config=types.EmbedContentConfig(
+            task_type=task_type,
+            output_dimensionality=768
+        )
+    )
+
+    normalized_embeddings = []
+
+    for item in response.embeddings:
+
+        embedding = item.values
+
+        magnitude = math.sqrt(
+            sum(value * value for value in embedding)
+        )
+
+        if magnitude == 0:
+            raise ValueError("Embedding vector has zero magnitude.")
+
+        normalized_embeddings.append([
+            value / magnitude for value in embedding
+        ])
+
+    if len(normalized_embeddings) != len(texts):
+        raise ValueError("Embedding count does not match input count.")
+
+    return normalized_embeddings
