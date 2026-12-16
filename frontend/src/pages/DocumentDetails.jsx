@@ -1,5 +1,4 @@
-
-import { Link, useParams } from "react-router-dom"
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useState, useEffect, useRef, useCallback } from "react"
 import { Document as PdfDocument, Page, pdfjs } from "react-pdf"
 import { useInView } from "react-intersection-observer"
@@ -14,6 +13,10 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 ).toString()
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
+
+import remarkMath from "remark-math"
+import rehypeKatex from "rehype-katex"
+import "katex/dist/katex.min.css"
 
 
 function ScrollablePdfPage({
@@ -91,6 +94,8 @@ return (
 function DocumentDetails() {
 
   const { id } = useParams()
+  const navigate = useNavigate()
+  const location = useLocation()
   const [document, setDocument] = useState(null)
   const [previewUrl, setPreviewUrl] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -100,6 +105,7 @@ function DocumentDetails() {
   const pdfViewerRef = useRef(null)
   const [pageNumber, setPageNumber] = useState(1)
   const [targetPage, setTargetPage] = useState("1")
+  const [pendingCitationPage, setPendingCitationPage] = useState(null)
   const [scale, setScale] = useState(1)
   const [pdfSearch, setPdfSearch] = useState("")
   const [searchResults, setSearchResults] = useState([])
@@ -171,7 +177,17 @@ const scrollToPdfPage = (targetPage) => {
   })
 }
 
+useEffect(() => {
+  if (!numPages || !pendingCitationPage) return
 
+  if (pendingCitationPage < 1 || pendingCitationPage > numPages) {
+    setPendingCitationPage(null)
+    return
+  }
+
+  scrollToPdfPage(pendingCitationPage)
+  setPendingCitationPage(null)
+}, [numPages, pendingCitationPage])
 
 
   const goToNextPage = () => {
@@ -301,12 +317,19 @@ const handleAskAI = async (e) => {
     const response = await api.post("/ai/ask-document", {
       document_id: Number(id),
       question,
-      history: aiMessages,
+      history: aiMessages.map(({ role, content }) => ({
+        role,
+        content,
+      })),
     })
 
     setAiMessages([
       ...updatedMessages,
-      { role: "assistant", content: response.data.answer },
+      {
+        role: "assistant",
+        content: response.data.answer,
+        sources: response.data.sources || [],
+      },
     ])
   } catch (error) {
     console.error("Ask the Document failed:", error)
@@ -319,8 +342,6 @@ const handleAskAI = async (e) => {
     setAiLoading(false)
   }
 }
-
-
   
 useEffect(() => {
   const fetchComments = async () => {
@@ -351,6 +372,18 @@ useEffect(() => {
 
   fetchRating()
 }, [id])
+
+useEffect(() => {
+  setNumPages(0)
+  setPageNumber(1)
+  setTargetPage("1")
+  setPreviewUrl(null)
+
+  const citationPage = location.state?.citationPage
+  setPendingCitationPage(
+    citationPage ? Number(citationPage) : null
+  )
+}, [id, location.state])
 
 
 useEffect(() => {
@@ -666,46 +699,97 @@ const handleSave = async () => {
       </div>
     )}
 
-    {aiMessages.map((message, index) => (
+   
+{aiMessages.map((message, index) => (
+  <div
+    key={index}
+    className={`flex ${
+      message.role === "user" ? "justify-end" : "justify-start"
+    }`}
+  >
+    <div
+      className={`max-w-[90%] rounded-2xl p-4 sm:max-w-[80%] ${
+        message.role === "user"
+          ? "rounded-br-md bg-indigo-600 text-white"
+          : "rounded-bl-md border border-gray-200 bg-white text-gray-800"
+      }`}
+    >
+      <p className="mb-2 text-xs font-semibold opacity-75">
+        {message.role === "user" ? "You" : "AI Tutor"}
+      </p>
+
       <div
-        key={index}
-        className={`flex ${
-          message.role === "user" ? "justify-end" : "justify-start"
+        className={`break-words text-sm leading-7 ${
+          message.role === "assistant"
+            ? "prose prose-sm max-w-none prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-gray-900 prose-h1:mt-6 prose-h1:mb-4 prose-h1:text-2xl prose-h2:mt-6 prose-h2:mb-3 prose-h2:border-b prose-h2:border-indigo-100 prose-h2:pb-2 prose-h2:text-xl prose-h3:mt-5 prose-h3:mb-3 prose-h3:text-lg prose-p:my-3 prose-p:leading-7 prose-strong:font-semibold prose-strong:text-gray-900 prose-ul:my-3 prose-ul:list-disc prose-ul:pl-6 prose-ol:my-3 prose-ol:list-decimal prose-ol:pl-6 prose-li:my-1 prose-li:pl-1 prose-li:leading-7 prose-hr:my-5 prose-hr:border-gray-200 prose-blockquote:border-l-4 prose-blockquote:border-indigo-300 prose-blockquote:pl-4 prose-blockquote:text-gray-600 prose-table:my-4 prose-table:w-full prose-th:border prose-th:border-gray-200 prose-th:bg-indigo-50 prose-th:p-2 prose-td:border prose-td:border-gray-200 prose-td:p-2 prose-pre:overflow-x-auto prose-pre:rounded-xl prose-pre:bg-gray-900 prose-pre:text-gray-100 prose-code:break-words"
+            : "whitespace-pre-wrap"
         }`}
       >
-        <div
-          className={`max-w-[90%] rounded-2xl p-4 sm:max-w-[80%] ${
-            message.role === "user"
-              ? "rounded-br-md bg-indigo-600 text-white"
-              : "rounded-bl-md border border-gray-200 bg-white text-gray-800"
-          }`}
-        >
-          <p className="mb-2 text-xs font-semibold opacity-75">
-            {message.role === "user" ? "You" : "AI Tutor"}
+        {message.role === "assistant" ? (
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm, remarkMath]}
+            rehypePlugins={[rehypeKatex]}
+          >
+            {message.content}
+          </ReactMarkdown>
+        ) : (
+          <p className="whitespace-pre-wrap text-sm leading-7">
+            {message.content}
+          </p>
+        )}
+      </div>
+
+      {/* Structured Sources */}
+      {message.role === "assistant" && message.sources?.length > 0 && (
+        <div className="mt-5 border-t border-gray-200 pt-4">
+          <p className="mb-3 text-xs font-bold uppercase tracking-wide text-gray-500">
+            Sources
           </p>
 
-          
-          <div
-            className={`break-words text-sm leading-7 ${
-              message.role === "assistant"
-                ? "prose prose-sm max-w-none prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-gray-900 prose-h3:mt-6 prose-h3:mb-3 prose-h3:border-b prose-h3:border-indigo-100 prose-h3:pb-2 prose-h3:text-lg prose-p:my-3 prose-p:leading-7 prose-strong:font-semibold prose-strong:text-gray-900 prose-ul:my-3 prose-ul:list-disc prose-ul:pl-6 prose-ol:my-3 prose-ol:list-decimal prose-ol:pl-6 prose-li:my-1 prose-li:pl-1 prose-li:leading-7 prose-hr:my-5 prose-hr:border-gray-200 prose-blockquote:border-l-4 prose-blockquote:border-indigo-300 prose-blockquote:pl-4 prose-blockquote:text-gray-600 prose-table:my-4 prose-th:border prose-th:border-gray-200 prose-th:bg-indigo-50 prose-th:p-2 prose-td:border prose-td:border-gray-200 prose-td:p-2 prose-pre:overflow-x-auto prose-pre:rounded-xl prose-pre:bg-gray-900 prose-pre:text-gray-100 prose-code:break-words"
-                : "whitespace-pre-wrap"
-            }`}
-          >
-            {message.role === "assistant" ? (
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {message.content}
-              </ReactMarkdown>
-            ) : (
-              <p className="whitespace-pre-wrap text-sm leading-7">
-                {message.content}
-              </p>
-            )}
-          </div>
+          <div className="space-y-2">
+            {message.sources.map((source, sourceIndex) => (
+              <button
+                key={`${source.document_id}-${source.page_number}-${sourceIndex}`}
+                type="button"
+                onClick={() => {
+                  const sourceDocumentId = Number(source.document_id)
+                  const sourcePage = Number(source.page_number)
+                
+                  if (sourceDocumentId === Number(id)) {
+                    scrollToPdfPage(sourcePage)
+                  } else {
+                    navigate(`/documents/${sourceDocumentId}`, {
+                      state: { citationPage: sourcePage },
+                    })
+                  }
+                }}
+                className="flex w-full items-center gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 text-left transition hover:bg-indigo-50"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-600">
+                  <span className="text-xs font-bold">PDF</span>
+                </span>
 
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-gray-800">
+                    {source.document_title}
+                  </span>
+
+                  <span className="text-xs text-gray-500">
+                    Page {source.page_number}
+                  </span>
+                </span>
+
+                <span className="text-sm font-medium text-indigo-600">
+                  View
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-    ))}
+      )}
+    </div>
+  </div>
+))}
 
     {aiLoading && (
       <div className="flex justify-start">

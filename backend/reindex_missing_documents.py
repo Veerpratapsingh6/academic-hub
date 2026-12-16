@@ -8,7 +8,7 @@ from main import get_cached_pdf_text, create_text_chunks
 from gemini_service import get_embeddings
 
 
-TEST_DOCUMENT_ID = 7
+TEST_DOCUMENT_ID = 8
 BATCH_SIZE = 10
 BATCH_DELAY = 5
 

@@ -12,7 +12,7 @@ export default defineConfig({
         "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob:; " +
         "font-src 'self' data:; " +
-        "connect-src 'self' http://localhost:8000 http://localhost:5173 ws://localhost:5173; " +
+        "connect-src 'self' blob: http://localhost:8000 http://localhost:5173 ws://localhost:5173; " +
         "object-src 'none'; " +
         "base-uri 'self'; " +
         "frame-ancestors 'none'; " +
