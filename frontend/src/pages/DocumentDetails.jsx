@@ -127,6 +127,11 @@ function DocumentDetails() {
   const [aiLoading, setAiLoading] = useState(false)
   const [aiError, setAiError] = useState("")
   const [aiMessages, setAiMessages] = useState([])
+  const [conversationId, setConversationId] = useState(null)
+  const [conversations, setConversations] = useState([])
+  const documentConversations = conversations.filter(
+    (item) => item.document_id === Number(id)
+  )
 
   const handlePageVisible = useCallback((visiblePage) => {
   setPageNumber(visiblePage)
@@ -321,8 +326,10 @@ const handleAskAI = async (e) => {
         role,
         content,
       })),
+      conversation_id: conversationId,
     })
 
+    setConversationId(response.data.conversation_id)
     setAiMessages([
       ...updatedMessages,
       {
@@ -331,6 +338,12 @@ const handleAskAI = async (e) => {
         sources: response.data.sources || [],
       },
     ])
+    try {
+      const conversationsResponse = await api.get("/ai/conversations")
+      setConversations(conversationsResponse.data || [])
+    } catch (refreshError) {
+      console.error("Failed to refresh conversation list:", refreshError)
+    }
   } catch (error) {
     console.error("Ask the Document failed:", error)
 
@@ -456,6 +469,38 @@ useEffect(() => {
   }
 
   checkSavedStatus()
+}, [id])
+
+useEffect(() => {
+  const fetchConversation = async () => {
+    try {
+      const response = await api.get("/ai/conversations")
+
+      const conversations = response.data || []
+      setConversations(conversations)
+
+      const latestConversation = conversations.find(
+        (item) => item.document_id === Number(id)
+      )
+
+      if (!latestConversation) {
+        setConversationId(null)
+        setAiMessages([])
+        return
+      }
+
+      const chatResponse = await api.get(
+        `/ai/conversations/${latestConversation.id}`
+      )
+
+      setConversationId(chatResponse.data.id)
+      setAiMessages(chatResponse.data.messages || [])
+    } catch (error) {
+      console.error("Failed to restore conversation:", error)
+    }
+  }
+
+  fetchConversation()
 }, [id])
 
 
@@ -684,6 +729,54 @@ const handleSave = async () => {
     <p className="mt-2 text-sm text-gray-600">
       Chat with AI about this PDF. Ask follow-up questions anytime.
     </p>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h3 className="text-sm font-semibold text-gray-700">
+        Current Conversation
+      </h3>
+    
+      <button
+        type="button"
+        onClick={() => {
+          setConversationId(null)
+          setAiMessages([])
+          setAiError("")
+          setAiAnswer("")
+        }}
+        className="rounded-lg bg-indigo-100 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-200"
+      >
+        + New Chat
+      </button>
+    </div>
+    {documentConversations.length > 0 && (
+      <div className="mt-4 flex flex-wrap gap-2">
+        {documentConversations.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={async () => {
+              try {
+                const response = await api.get(
+                  `/ai/conversations/${item.id}`
+                )
+    
+                setConversationId(response.data.id)
+                setAiMessages(response.data.messages || [])
+                setAiError("")
+              } catch (error) {
+                console.error("Failed to switch conversation:", error)
+              }
+            }}
+            className={`rounded-lg border px-3 py-2 text-sm ${
+              conversationId === item.id
+                ? "border-indigo-500 bg-indigo-100 text-indigo-700"
+                : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+            }`}
+          >
+            {item.title}
+          </button>
+        ))}
+      </div>
+    )}
   </div>
 
   {/* Chat messages */}

@@ -1710,6 +1710,7 @@ class AskDocumentRequest(BaseModel):
     document_id: int = Field(gt=0)
     question: str = Field(min_length=1, max_length=2000)
     history: list[ChatMessage] = Field(default_factory=list, max_length=20)
+    conversation_id: int | None = Field(default=None, gt=0)
 
 
 @app.post("/ai/ask-document")
@@ -1734,7 +1735,39 @@ def ask_document(
             detail="Ask the Document currently supports PDF files only."
         )
 
+    if request.conversation_id:
+        conversation = db.query(models.ChatConversation).filter(
+            models.ChatConversation.id == request.conversation_id,
+            models.ChatConversation.user_id == current_user.id
+        ).first()
+
+        if not conversation:
+            raise HTTPException(
+                status_code=404,
+                detail="Conversation not found."
+            )
+    else:
+        conversation = None
+
     try:
+        if conversation is None:
+            conversation = models.ChatConversation(
+                user_id=current_user.id,
+                document_id=document.id,
+                title=request.question[:100]
+            )
+            db.add(conversation)
+            db.flush()
+
+        user_message = models.ChatMessage(
+            conversation_id=conversation.id,
+            role="user",
+            content=request.question
+        )
+        db.add(user_message)
+        db.commit()
+        db.refresh(conversation)
+
         start_time = time.perf_counter()
 
         retrieved_chunks = semantic_search(
@@ -1772,17 +1805,38 @@ def ask_document(
         )
 
         if not rag_context:
+            no_context_answer = "I couldn't find relevant information in the uploaded study materials."
+
+            assistant_message = models.ChatMessage(
+                conversation_id=conversation.id,
+                role="assistant",
+                content=no_context_answer,
+                sources=[]
+            )
+            db.add(assistant_message)
+            db.commit()
+
             return {
                 "document_id": document.id,
                 "document_title": document.title,
                 "question": request.question,
-                "answer": "I couldn't find relevant information in the uploaded study materials.",
+                "answer": no_context_answer,
+                "conversation_id": conversation.id,
                 "sources": sources
             }
 
+        previous_messages = db.query(models.ChatMessage).filter(
+            models.ChatMessage.conversation_id == conversation.id,
+            models.ChatMessage.id != user_message.id
+        ).order_by(
+            models.ChatMessage.created_at.asc()
+        ).all()
+
+        previous_messages = previous_messages[-20:]
+
         conversation_history = "\n".join(
             f"{'Student' if message.role == 'user' else 'Tutor'}: {message.content}"
-            for message in request.history
+            for message in previous_messages
             if message.role in ("user", "assistant")
         )
 
@@ -1856,12 +1910,23 @@ def ask_document(
         {request.question}
         """
         answer = ask_gemini(prompt)
+        assistant_message = models.ChatMessage(
+            conversation_id=conversation.id,
+            role="assistant",
+            content=answer,
+            sources=sources
+        )
+
+        db.add(assistant_message)
+        conversation.updated_at = datetime.now(timezone.utc)
+        db.commit()
 
         return {
             "document_id": document.id,
             "document_title": document.title,
             "question": request.question,
             "answer": answer,
+            "conversation_id": conversation.id,
             "sources": sources
         }
 
@@ -1873,3 +1938,65 @@ def ask_document(
             status_code=502,
             detail="Could not process this document right now. Please try again."
         )
+
+
+@app.get("/ai/conversations")
+def get_conversations(
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    conversations = db.query(models.ChatConversation).filter(
+        models.ChatConversation.user_id == current_user.id
+    ).order_by(
+        models.ChatConversation.updated_at.desc()
+    ).all()
+
+    return [
+        {
+            "id": conversation.id,
+            "title": conversation.title,
+            "document_id": conversation.document_id,
+            "created_at": conversation.created_at,
+            "updated_at": conversation.updated_at
+        }
+        for conversation in conversations
+    ]
+
+@app.get("/ai/conversations/{conversation_id}")
+def get_conversation_messages(
+    conversation_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    conversation = db.query(models.ChatConversation).filter(
+        models.ChatConversation.id == conversation_id,
+        models.ChatConversation.user_id == current_user.id
+    ).first()
+
+    if not conversation:
+        raise HTTPException(
+            status_code=404,
+            detail="Conversation not found."
+        )
+
+    messages = db.query(models.ChatMessage).filter(
+        models.ChatMessage.conversation_id == conversation.id
+    ).order_by(
+        models.ChatMessage.created_at.asc()
+    ).all()
+
+    return {
+        "id": conversation.id,
+        "title": conversation.title,
+        "document_id": conversation.document_id,
+        "messages": [
+            {
+                "id": message.id,
+                "role": message.role,
+                "content": message.content,
+                "sources": message.sources or [],
+                "created_at": message.created_at
+            }
+            for message in messages
+        ]
+    }
