@@ -13,6 +13,7 @@ import hashlib
 import hmac
 from email_config import conf
 
+from typing import Literal
 import io
 import zipfile
 import uuid
@@ -272,23 +273,28 @@ def process_document_background(document_id: int, file_path: str):
 def semantic_search(
     query: str,
     db: Session,
-    top_k: int = 5
+    top_k: int = 5,
+    document_id: int | None = None
 ):
     query_embedding = get_embedding(
         query,
         task_type="RETRIEVAL_QUERY"
     )
 
-    results = db.query(
-        models.DocumentChunk
-    ).order_by(
+    query_results = db.query(models.DocumentChunk)
+
+    if document_id is not None:
+        query_results = query_results.filter(
+            models.DocumentChunk.document_id == document_id
+        )
+
+    results = query_results.order_by(
         models.DocumentChunk.embedding.cosine_distance(
             query_embedding
         )
     ).limit(top_k).all()
 
     return results
-
 
 
 class CommentCreate(BaseModel):
@@ -1712,6 +1718,23 @@ class AskDocumentRequest(BaseModel):
     history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     conversation_id: int | None = Field(default=None, gt=0)
 
+class StudyAssistantRequest(BaseModel):
+    document_id: int = Field(gt=0)
+
+    mode: Literal[
+        "summary",
+        "notes",
+        "mcqs",
+        "quiz",
+        "flashcards",
+        "explain_simply",
+        "exam_prep"
+    ]
+
+    topic: str | None = Field(default=None, max_length=500)
+
+    count: int = Field(default=5, ge=1, le=20)
+
 
 @app.post("/ai/ask-document")
 def ask_document(
@@ -1773,7 +1796,8 @@ def ask_document(
         retrieved_chunks = semantic_search(
             request.question,
             db,
-            top_k=5
+            top_k=5,
+            document_id=document.id
         )
         sources = []
         rag_context_parts = []
@@ -1937,6 +1961,169 @@ def ask_document(
         raise HTTPException(
             status_code=502,
             detail="Could not process this document right now. Please try again."
+        )
+
+@app.post("/ai/study-assistant")
+def study_assistant(
+    request: StudyAssistantRequest,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    document = db.query(models.Document).filter(
+        models.Document.id == request.document_id
+    ).first()
+
+    if not document:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found."
+        )
+
+    if not document.file_path.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=400,
+            detail="Study Assistant currently supports PDF documents only."
+        )
+
+    try:
+        if request.topic and request.topic.strip():
+            chunks = semantic_search(
+                request.topic.strip(),
+                db,
+                top_k=10,
+                document_id=document.id
+            )
+        else:
+            chunks = db.query(models.DocumentChunk).filter(
+                models.DocumentChunk.document_id == document.id
+            ).order_by(
+                models.DocumentChunk.chunk_index.asc()
+            ).all()
+
+        if not chunks:
+            raise HTTPException(
+                status_code=404,
+                detail="No indexed content found for this document."
+            )
+
+        context_parts = []
+        sources = []
+        total_chars = 0
+        max_context_chars = 30000
+
+        for chunk in chunks:
+            remaining = max_context_chars - total_chars
+
+            if remaining <= 0:
+                break
+
+            chunk_text = chunk.chunk_text[:remaining]
+
+            context_parts.append(
+                f"Page {chunk.page_number}:\n{chunk_text}"
+            )
+
+            sources.append({
+                "document_id": document.id,
+                "document_title": document.title,
+                "page_number": chunk.page_number,
+                "chunk_text": chunk_text
+            })
+
+            total_chars += len(chunk_text)
+
+        context = "\n\n".join(context_parts)
+
+        mode_instructions = {
+            "summary": """
+Create a detailed and well-structured summary.
+Use headings, key concepts, important points and a final takeaway.
+""",
+            "notes": """
+Create concise exam revision notes.
+Use headings, bullet points, definitions and important formulas.
+""",
+            "mcqs": f"""
+Generate exactly {request.count} multiple-choice questions.
+Each question must have four options (A, B, C, D),
+the correct answer and a short explanation.
+""",
+            "quiz": f"""
+Create a quiz containing exactly {request.count} questions.
+Use a mix of question types such as MCQs, true/false
+and short-answer questions. Provide an answer key at the end.
+""",
+            "flashcards": f"""
+Generate exactly {request.count} flashcards.
+Each flashcard must contain a question on the front
+and a concise answer on the back.
+""",
+            "explain_simply": """
+Explain the material in very simple beginner-friendly language.
+Use relatable examples and explain difficult terms clearly.
+""",
+            "exam_prep": """
+Prepare an exam-focused study guide.
+Include important topics, key definitions, short-answer
+questions, long-answer questions and a revision checklist.
+Do not claim to predict the exact exam questions.
+"""
+        }
+
+        topic_instruction = (
+            f"Focus especially on this topic: {request.topic}"
+            if request.topic and request.topic.strip()
+            else "Cover the available document content."
+        )
+
+        prompt = f"""
+You are an expert academic study assistant.
+
+Create study material using the provided document context.
+
+STRICT RULES:
+1. Use the document context as the primary source.
+2. Do not invent facts or claim something is in the document
+   when it is not.
+3. If information is insufficient, clearly mention it.
+4. Keep explanations accurate and student-friendly.
+5. Format the response clearly using Markdown.
+
+DOCUMENT TITLE:
+{document.title}
+
+TASK:
+{mode_instructions[request.mode]}
+
+{topic_instruction}
+
+DOCUMENT CONTEXT:
+{context}
+
+Generate the requested study material now.
+"""
+
+        answer = ask_gemini(prompt)
+
+        return {
+            "document_id": document.id,
+            "document_title": document.title,
+            "mode": request.mode,
+            "topic": request.topic,
+            "answer": answer,
+            "sources": sources
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+        db.rollback()
+        print("Study Assistant error:", str(error))
+
+        raise HTTPException(
+            status_code=502,
+            detail="Could not generate study material right now. Please try again."
         )
 
 

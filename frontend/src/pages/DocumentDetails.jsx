@@ -132,6 +132,14 @@ function DocumentDetails() {
   const documentConversations = conversations.filter(
     (item) => item.document_id === Number(id)
   )
+  const [studyMode, setStudyMode] = useState("summary")
+  const [studyTopic, setStudyTopic] = useState("")
+  const [studyCount, setStudyCount] = useState(5)
+  const [studyAnswer, setStudyAnswer] = useState("")
+  const [studySources, setStudySources] = useState([])
+  const [studyLoading, setStudyLoading] = useState(false)
+  const [studyError, setStudyError] = useState("")
+
 
   const handlePageVisible = useCallback((visiblePage) => {
   setPageNumber(visiblePage)
@@ -353,6 +361,36 @@ const handleAskAI = async (e) => {
     )
   } finally {
     setAiLoading(false)
+  }
+}
+
+const handleStudyAssistant = async () => {
+  if (studyLoading) return
+
+  setStudyLoading(true)
+  setStudyAnswer("")
+  setStudySources([])
+  setStudyError("")
+
+  try {
+    const response = await api.post("/ai/study-assistant", {
+      document_id: Number(id),
+      mode: studyMode,
+      topic: studyTopic.trim() || null,
+      count: Number(studyCount),
+    })
+
+    setStudyAnswer(response.data.answer)
+    setStudySources(response.data.sources || [])
+  } catch (error) {
+    console.error("Study Assistant failed:", error)
+
+    setStudyError(
+      error.response?.data?.detail ||
+        "Failed to generate study material. Please try again."
+    )
+  } finally {
+    setStudyLoading(false)
   }
 }
   
@@ -940,6 +978,133 @@ const handleSave = async () => {
   </form>
 </div>
 
+{/* AI Study Assistant */}
+<div className="mt-8 overflow-hidden rounded-2xl border border-purple-200 bg-purple-50/50">
+  <div className="border-b border-purple-100 p-4 sm:p-6">
+    <h2 className="text-xl font-bold text-gray-900">
+      AI Study Assistant
+    </h2>
+    <p className="mt-2 text-sm text-gray-600">
+      Generate summaries, revision notes, quizzes and more from your PDF.
+    </p>
+  </div>
+
+  <div className="space-y-4 p-4 sm:p-6">
+    <div>
+      <label className="mb-2 block text-sm font-semibold text-gray-800">
+        Study Mode
+      </label>
+
+      <select
+        value={studyMode}
+        onChange={(e) => setStudyMode(e.target.value)}
+        className="w-full rounded-xl border border-gray-300 bg-white p-3 text-sm"
+      >
+        <option value="summary">Document Summary</option>
+        <option value="notes">Short Notes</option>
+        <option value="mcqs">MCQ Generation</option>
+        <option value="quiz">Quiz Generation</option>
+        <option value="flashcards">Flashcards</option>
+        <option value="explain_simply">Explain Simply</option>
+        <option value="exam_prep">Exam Preparation</option>
+      </select>
+    </div>
+
+    <div>
+      <label className="mb-2 block text-sm font-semibold text-gray-800">
+        Topic (Optional)
+      </label>
+
+      <input
+        type="text"
+        value={studyTopic}
+        onChange={(e) => setStudyTopic(e.target.value)}
+        placeholder="e.g. Machine Learning, Neural Networks"
+        maxLength={500}
+        className="w-full rounded-xl border border-gray-300 bg-white p-3 text-sm"
+      />
+    </div>
+
+    {["mcqs", "quiz", "flashcards"].includes(studyMode) && (
+      <div>
+        <label className="mb-2 block text-sm font-semibold text-gray-800">
+          Number of Questions / Cards
+        </label>
+
+        <input
+          type="number"
+          min="1"
+          max="20"
+          value={studyCount}
+          onChange={(e) => setStudyCount(e.target.value)}
+          className="w-full rounded-xl border border-gray-300 bg-white p-3 text-sm"
+        />
+      </div>
+    )}
+
+    <button
+      type="button"
+      onClick={handleStudyAssistant}
+      disabled={studyLoading}
+      className="w-full rounded-xl bg-purple-600 px-5 py-3 font-semibold text-white transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {studyLoading ? "Generating..." : "Generate Study Material"}
+    </button>
+
+    {studyError && (
+      <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-600">
+        {studyError}
+      </div>
+    )}
+
+    {studyAnswer && (
+      <div className="rounded-xl border border-purple-100 bg-white p-4 sm:p-6">
+        <h3 className="mb-4 text-lg font-bold text-gray-900">
+          Generated Study Material
+        </h3>
+
+        <div className="prose prose-sm max-w-none break-words leading-7 prose-headings:text-gray-900 prose-table:w-full prose-th:border prose-th:p-2 prose-td:border prose-td:p-2">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm, remarkMath]}
+            rehypePlugins={[rehypeKatex]}
+            components={{
+              input: ({ checked }) => (
+                <input
+                  type="checkbox"
+                  defaultChecked={checked}
+                  className="mr-2 h-4 w-4 cursor-pointer accent-indigo-600"
+                />
+              ),
+            }}
+          >
+            {studyAnswer}
+          </ReactMarkdown>
+        </div>
+
+        {studySources.length > 0 && (
+          <div className="mt-5 border-t border-gray-200 pt-4">
+            <h4 className="mb-3 text-sm font-bold text-gray-700">
+              Sources
+            </h4>
+
+            <div className="flex flex-wrap gap-2">
+              {studySources.map((source, index) => (
+                <button
+                  key={`${source.page_number}-${index}`}
+                  type="button"
+                  onClick={() => scrollToPdfPage(Number(source.page_number))}
+                  className="rounded-lg bg-purple-50 px-3 py-2 text-sm font-medium text-purple-700 hover:bg-purple-100"
+                >
+                  Page {source.page_number}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    )}
+  </div>
+</div>
 
         {/* Description */}
         <div className="mt-8">
