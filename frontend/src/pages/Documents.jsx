@@ -15,12 +15,12 @@ function Documents() {
 
     const [hierarchyLoading, setHierarchyLoading] = useState(false)
 
-    const [subject, setSubject] = useState("All")
+    const [subject, setSubject] = useState("")
     const [sortBy, setSortBy] = useState("default")
     const [minRating, setMinRating] = useState("0")
     const resetFilters = () => {
       setSearch("")
-      setSubject("All")
+      setSubject("")
       setSortBy("default")
       setMinRating("0")
       setSelectedDepartment(null)
@@ -116,7 +116,13 @@ useEffect(() => {
 }, [selectedSemester])
 
 
-  const subjects = [...new Set(documents.map((document) => document.subject))]
+  const subjects = [
+  ...new Set(
+    documents
+      .map((document) => document.subject)
+      .filter((item) => item !== "All")
+  )
+]
   const filteredDocuments = documents
   .filter((document) => {
 
@@ -130,11 +136,16 @@ useEffect(() => {
 
 
     const matchesSubject =
-      subject === "All" || document.subject === subject
+      subject === "" || document.subject === subject
     const matchesRating = document.rating >= Number(minRating)
 
+    const isGlobalSearch =
+      search.trim() !== "" || subject !== ""
+    
     const matchesHierarchy =
-      !selectedSubject || document.subject_id === selectedSubject.id
+      isGlobalSearch ||
+      !selectedSubject ||
+      document.subject_id === selectedSubject.id
     
     return (
       matchesSearch &&
@@ -329,7 +340,7 @@ useEffect(() => {
       className="w-full px-4 py-3 bg-white border border-gray-300 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
     >
 
-      <option value="All">
+      <option value="">
         All Subjects
       </option>
 
