@@ -37,16 +37,29 @@ def ask_gemini(question: str) -> str:
         except Exception as error:
             error_message = str(error).lower()
 
+            # Daily quota exhausted: retry mat karo
+            is_daily_quota_error = (
+                "generate_content_free_tier_requests" in error_message
+                or "per_day" in error_message
+                or "requests per day" in error_message
+            )
+
+            if is_daily_quota_error:
+                raise
+
+            # Temporary errors: retry karo
             is_temporary_error = (
                 "503" in error_message
                 or "504" in error_message
-                or "429" in error_message
                 or "unavailable" in error_message
                 or "deadline_exceeded" in error_message
-                or "resource_exhausted" in error_message
                 or "too many requests" in error_message
+                or (
+                    "429" in error_message
+                    or "resource_exhausted" in error_message
+                )
             )
-            
+
             if not is_temporary_error or attempt == max_attempts - 1:
                 raise
 
@@ -54,6 +67,7 @@ def ask_gemini(question: str) -> str:
             time.sleep(wait_time)
 
     return "No response generated."
+
 
 def get_embedding(text: str, task_type: str = "RETRIEVAL_DOCUMENT") -> list[float]:
 

@@ -2089,9 +2089,32 @@ def ask_document(
         }
 
     except HTTPException:
+        db.rollback()
         raise
+
     except Exception as e:
+        db.rollback()
+
+        error_message = str(e).lower()
         print("Ask the Document error:", str(e))
+
+        if "429" in error_message or "resource_exhausted" in error_message:
+            raise HTTPException(
+                status_code=429,
+                detail="AI usage limit reached. Please try again after some time."
+            )
+
+        if (
+            "503" in error_message
+            or "504" in error_message
+            or "unavailable" in error_message
+            or "deadline_exceeded" in error_message
+        ):
+            raise HTTPException(
+                status_code=503,
+                detail="AI service is temporarily busy. Please try again shortly."
+            )
+
         raise HTTPException(
             status_code=502,
             detail="Could not process this document right now. Please try again."
