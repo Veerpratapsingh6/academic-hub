@@ -136,7 +136,45 @@ class PasskeyCredential(Base):
         nullable=False
     )
 
+class Department(Base):
+    __tablename__ = "departments"
 
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, unique=True, nullable=False)
+
+
+class Semester(Base):
+    __tablename__ = "semesters"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    department_id = Column(
+        Integer,
+        ForeignKey("departments.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    name = Column(String, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("department_id", "name"),
+    )
+
+
+class Subject(Base):
+    __tablename__ = "subjects"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    semester_id = Column(
+        Integer,
+        ForeignKey("semesters.id", ondelete="CASCADE"),
+        nullable=False
+    )
+
+    name = Column(String, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("semester_id", "name"),
+    )
 
 
 
@@ -148,6 +186,12 @@ class Document(Base):
     title = Column(String, nullable=False)
 
     subject = Column(String, nullable=False)
+    subject_id = Column(
+        Integer,
+        ForeignKey("subjects.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True
+    )
 
     description = Column(String, nullable=False)
 

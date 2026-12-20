@@ -5,6 +5,16 @@ import SearchBar from "../components/SearchBar"
 
 function Documents() {
     const [search, setSearch] = useState("")
+    const [departments, setDepartments] = useState([])
+    const [semesters, setSemesters] = useState([])
+    const [availableSubjects, setAvailableSubjects] = useState([])
+
+    const [selectedDepartment, setSelectedDepartment] = useState(null)
+    const [selectedSemester, setSelectedSemester] = useState(null)
+    const [selectedSubject, setSelectedSubject] = useState(null)
+
+    const [hierarchyLoading, setHierarchyLoading] = useState(false)
+
     const [subject, setSubject] = useState("All")
     const [sortBy, setSortBy] = useState("default")
     const [minRating, setMinRating] = useState("0")
@@ -13,6 +23,11 @@ function Documents() {
       setSubject("All")
       setSortBy("default")
       setMinRating("0")
+      setSelectedDepartment(null)
+      setSelectedSemester(null)
+      setSelectedSubject(null)
+      setSemesters([])
+      setAvailableSubjects([])
     }
 
     const [documents, setDocuments] = useState([])
@@ -40,6 +55,66 @@ useEffect(() => {
   fetchDocuments()
 }, [])
 
+useEffect(() => {
+  const fetchDepartments = async () => {
+    setHierarchyLoading(true)
+
+    try {
+      const response = await api.get("/departments")
+      setDepartments(response.data.departments)
+    } catch (error) {
+      setError("Failed to load departments.")
+    } finally {
+      setHierarchyLoading(false)
+    }
+  }
+
+  fetchDepartments()
+}, [])
+
+useEffect(() => {
+  if (!selectedDepartment) return
+
+  const fetchSemesters = async () => {
+    setHierarchyLoading(true)
+
+    try {
+      const response = await api.get(
+        `/departments/${selectedDepartment.id}/semesters`
+      )
+      setSemesters(response.data.semesters)
+    } catch (error) {
+      setError("Failed to load semesters.")
+    } finally {
+      setHierarchyLoading(false)
+    }
+  }
+
+  fetchSemesters()
+}, [selectedDepartment])
+
+
+useEffect(() => {
+  if (!selectedSemester) return
+
+  const fetchSubjects = async () => {
+    setHierarchyLoading(true)
+
+    try {
+      const response = await api.get(
+        `/semesters/${selectedSemester.id}/subjects`
+      )
+      setAvailableSubjects(response.data.subjects)
+    } catch (error) {
+      setError("Failed to load subjects.")
+    } finally {
+      setHierarchyLoading(false)
+    }
+  }
+
+  fetchSubjects()
+}, [selectedSemester])
+
 
   const subjects = [...new Set(documents.map((document) => document.subject))]
   const filteredDocuments = documents
@@ -58,7 +133,15 @@ useEffect(() => {
       subject === "All" || document.subject === subject
     const matchesRating = document.rating >= Number(minRating)
 
-    return matchesSearch && matchesSubject && matchesRating
+    const matchesHierarchy =
+      !selectedSubject || document.subject_id === selectedSubject.id
+    
+    return (
+      matchesSearch &&
+      matchesSubject &&
+      matchesRating &&
+      matchesHierarchy
+    )
   })
   .sort((a, b) => {
 
@@ -77,6 +160,13 @@ useEffect(() => {
     return 0
   })
 
+  const shouldShowDocuments =
+  selectedSubject !== null ||
+  search.trim() !== "" ||
+  subject !== "All" ||
+  minRating !== "0" ||
+  sortBy !== "default"
+
   return (
     <div className="min-w-0 p-4 sm:p-6 lg:p-8">
 
@@ -94,6 +184,130 @@ useEffect(() => {
         <p className="text-gray-500 mt-2">
           Explore useful notes, study materials and academic resources.
         </p>
+
+        {/* Department Selection */}
+{!selectedDepartment && (
+  <div className="my-6">
+    <h2 className="text-xl font-bold text-gray-900 mb-4">
+      Select Department
+    </h2>
+
+    {hierarchyLoading ? (
+      <p className="text-gray-500">Loading departments...</p>
+    ) : (
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+        {departments.map((department) => (
+          <button
+            key={department.id}
+            onClick={() => {
+              setSelectedDepartment(department)
+              setSelectedSemester(null)
+              setSelectedSubject(null)
+              setSemesters([])
+              setAvailableSubjects([])
+            }}
+            className="p-5 bg-white border border-gray-200 rounded-xl hover:border-blue-500 hover:bg-blue-50 transition text-left font-semibold"
+          >
+            {department.name}
+          </button>
+        ))}
+      </div>
+    )}
+  </div>
+)}
+
+{/* Semester Selection */}
+{selectedDepartment && !selectedSemester && (
+  <div className="my-6">
+    <button
+      onClick={() => {
+        setSelectedDepartment(null)
+        setSemesters([])
+      }}
+      className="text-blue-600 font-medium mb-4"
+    >
+      ← Back to Departments
+    </button>
+
+    <h2 className="text-xl font-bold mb-4">
+      {selectedDepartment.name} — Select Semester
+    </h2>
+
+    {hierarchyLoading ? (
+      <p className="text-gray-500">Loading semesters...</p>
+    ) : (
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {semesters.map((semester) => (
+          <button
+            key={semester.id}
+            onClick={() => {
+              setSelectedSemester(semester)
+              setSelectedSubject(null)
+              setAvailableSubjects([])
+            }}
+            className="p-5 bg-white border border-gray-200 rounded-xl hover:border-blue-500 hover:bg-blue-50 transition font-semibold"
+          >
+            {semester.name}
+          </button>
+        ))}
+      </div>
+    )}
+  </div>
+)}
+
+{/* Subject Selection */}
+{selectedSemester && !selectedSubject && (
+  <div className="my-6">
+    <button
+      onClick={() => {
+        setSelectedSemester(null)
+        setAvailableSubjects([])
+      }}
+      className="text-blue-600 font-medium mb-4"
+    >
+      ← Back to Semesters
+    </button>
+
+    <h2 className="text-xl font-bold mb-4">
+      {selectedSemester.name} — Select Subject
+    </h2>
+
+    {hierarchyLoading ? (
+      <p className="text-gray-500">Loading subjects...</p>
+    ) : (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {availableSubjects.map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setSelectedSubject(item)}
+            className="p-5 bg-white border border-gray-200 rounded-xl hover:border-blue-500 hover:bg-blue-50 transition text-left font-semibold"
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
+    )}
+  </div>
+)}
+
+{/* Selected Subject */}
+{selectedSubject && (
+  <div className="my-6">
+    <button
+      onClick={() => setSelectedSubject(null)}
+      className="text-blue-600 font-medium mb-3"
+    >
+      ← Back to Subjects
+    </button>
+
+    <h2 className="text-xl font-bold text-gray-900">
+      {selectedSubject.name}
+    </h2>
+    <p className="text-gray-500 text-sm mt-1">
+      {selectedDepartment.name} / {selectedSemester.name}
+    </p>
+  </div>
+)}
 
         <SearchBar
           search={search}
@@ -221,7 +435,8 @@ useEffect(() => {
       </div>
 
       {/* Documents Grid */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 2xl:grid-cols-3 lg:gap-6">
+{shouldShowDocuments && (
+  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 2xl:grid-cols-3 lg:gap-6">
 
         {loading ? (
   <p className="col-span-full text-center text-gray-500">
@@ -254,9 +469,9 @@ useEffect(() => {
   </div>
 
 )}
-
+      
       </div>
-
+)}
     </div>
   )
 }

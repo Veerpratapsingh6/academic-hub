@@ -1015,16 +1015,60 @@ def is_valid_docx(content: bytes) -> bool:
         return False
 
 
+
 @app.post("/documents/upload")
 def upload_document(
     background_tasks: BackgroundTasks,
     title: str = Form(...),
+    department_id: int = Form(...),
+    semester_id: int = Form(...),
     subject: str = Form(...),
     description: str = Form(...),
     file: UploadFile = File(...),
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    # Validate department
+    department = db.query(models.Department).filter(
+        models.Department.id == department_id
+    ).first()
+
+    if not department:
+        raise HTTPException(
+            status_code=404,
+            detail="Department not found."
+        )
+
+    # Validate semester belongs to department
+    semester = db.query(models.Semester).filter(
+        models.Semester.id == semester_id,
+        models.Semester.department_id == department_id
+    ).first()
+
+    if not semester:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid semester for this department."
+        )
+
+    if not subject.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter a subject."
+        )
+    
+    subject_record = db.query(models.Subject).filter(
+        models.Subject.semester_id == semester_id,
+        models.Subject.name.ilike(subject.strip())
+    ).first()
+    
+    if not subject_record:
+        subject_record = models.Subject(
+            semester_id=semester_id,
+            name=subject.strip()
+        )
+        db.add(subject_record)
+
     allowed_extensions = {".pdf", ".doc", ".docx"}
 
     file_extension = os.path.splitext(file.filename)[1].lower()
@@ -1049,7 +1093,7 @@ def upload_document(
             detail="Invalid file type."
         )
 
-    if not title.strip() or not subject.strip() or not description.strip():
+    if not title.strip() or not description.strip():
         raise HTTPException(
             status_code=400,
             detail="All fields are required."
@@ -1087,16 +1131,19 @@ def upload_document(
 
         with open(file_path, "wb") as uploaded_file:
             uploaded_file.write(file_content)
-
-        new_document = models.Document(
-            title=title.strip(),
-            subject=subject.strip(),
-            description=description.strip(),
-            file_path=file_path,
-            user_id=current_user.id
-        )
-
+        
         try:
+            db.flush()
+        
+            new_document = models.Document(
+                title=title.strip(),
+                subject=subject_record.name,
+                subject_id=subject_record.id,
+                description=description.strip(),
+                file_path=file_path,
+                user_id=current_user.id
+            )
+        
             db.add(new_document)
             db.commit()
             db.refresh(new_document)
@@ -1125,6 +1172,9 @@ def upload_document(
                 "id": new_document.id,
                 "title": new_document.title,
                 "subject": new_document.subject,
+                "subject_id": new_document.subject_id,
+                "department_id": department.id,
+                "semester_id": semester.id,
                 "description": new_document.description,
                 "user_id": new_document.user_id
             }
@@ -1133,7 +1183,90 @@ def upload_document(
     finally:
         file.file.close()
 
+@app.get("/departments")
+def get_departments(
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    departments = db.query(models.Department).order_by(
+        models.Department.name
+    ).all()
 
+    return {
+        "departments": [
+            {
+                "id": department.id,
+                "name": department.name
+            }
+            for department in departments
+        ]
+    }
+
+@app.get("/departments/{department_id}/semesters")
+def get_semesters(
+    department_id: int,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    department = db.query(models.Department).filter(
+        models.Department.id == department_id
+    ).first()
+
+    if not department:
+        raise HTTPException(
+            status_code=404,
+            detail="Department not found."
+        )
+
+    semesters = db.query(models.Semester).filter(
+        models.Semester.department_id == department_id
+    ).all()
+    
+    semesters.sort(
+        key=lambda semester: int(
+            "".join(filter(str.isdigit, semester.name)) or 0
+        )
+    )
+
+    return {
+        "semesters": [
+            {
+                "id": semester.id,
+                "name": semester.name
+            }
+            for semester in semesters
+        ]
+    }
+
+@app.get("/semesters/{semester_id}/subjects")
+def get_subjects(
+    semester_id: int,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    semester = db.query(models.Semester).filter(
+        models.Semester.id == semester_id
+    ).first()
+
+    if not semester:
+        raise HTTPException(
+            status_code=404,
+            detail="Semester not found."
+        )
+
+    subjects = db.query(models.Subject).filter(
+        models.Subject.semester_id == semester_id
+    ).order_by(models.Subject.name).all()
+
+    return {
+        "subjects": [
+            {
+                "id": subject.id,
+                "name": subject.name
+            }
+            for subject in subjects
+        ]
+    }
 
 @app.get("/documents")
 def get_documents(
@@ -1151,6 +1284,7 @@ def get_documents(
                 "user_id": document.user_id,
                 "title": document.title,
                 "subject": document.subject,
+                "subject_id": document.subject_id,
                 "description": document.description,
                 "uploadedBy": db.query(models.User).filter(
                     models.User.id == document.user_id
