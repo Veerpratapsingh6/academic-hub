@@ -34,6 +34,7 @@ function App() {
               element={<DocumentDetails />}
             />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/saved" element={<SavedDocuments />} />
           </Route>
         </Route>
 
@@ -50,7 +51,6 @@ function App() {
         />
 
         <Route path="/register" element={<Register />} />
-        <Route path="/saved" element={<SavedDocuments />} />
 
       </Routes>
     </BrowserRouter>

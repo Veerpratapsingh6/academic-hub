@@ -83,19 +83,49 @@ function ResetPassword() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border border-gray-200 p-6 md:p-8">
-        <h1 className="text-2xl font-bold text-gray-900 text-center">
-          Reset Password
-        </h1>
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 px-4 py-10 sm:px-6">
 
-        <p className="text-gray-500 text-center mt-3 mb-6">
-          Enter and confirm your new password.
-        </p>
+      {/* Decorative Background */}
+      <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-blue-400/15 blur-3xl" />
+      <div className="absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-indigo-400/15 blur-3xl" />
+
+      {/* Reset Password Card */}
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-xl shadow-slate-200/60 backdrop-blur-sm sm:p-8">
+
+        <div className="mb-8 text-center">
+
+          <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="28"
+              height="28"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3" y="11" width="18" height="11" rx="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              <path d="M12 15v3" />
+            </svg>
+          </div>
+
+          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+            Reset Password
+          </h1>
+
+          <p className="mt-3 text-sm leading-6 text-slate-500">
+            Enter and confirm your new password.
+          </p>
+
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-slate-700">
               New Password
             </label>
 
@@ -104,16 +134,24 @@ function ResetPassword() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter new password"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
             />
 
-            <p className="text-xs text-gray-500 mt-2">
-              Minimum 8 characters, uppercase, lowercase, number and special symbol required.
+            <p className="mt-3 text-xs font-medium leading-5 text-slate-500">
+              Password requirements:
             </p>
+
+            <ul className="mt-2 space-y-1.5 text-xs text-slate-500">
+              <li>• Minimum 8 characters</li>
+              <li>• One uppercase letter (A-Z)</li>
+              <li>• One lowercase letter (a-z)</li>
+              <li>• One number (0-9)</li>
+              <li>• One special symbol (@, #, !, etc.)</li>
+            </ul>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-slate-700">
               Confirm New Password
             </label>
 
@@ -122,36 +160,48 @@ function ResetPassword() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Confirm new password"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
             />
           </div>
 
           {error && (
-            <p className="text-sm text-red-600">{error}</p>
+            <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+              {error}
+            </p>
           )}
 
           {message && (
-            <p className="text-sm text-green-700">{message}</p>
+            <p className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+              {message}
+            </p>
           )}
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-blue-600 text-white py-3 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-60 transition"
+            className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 py-3.5 font-semibold text-white shadow-lg shadow-blue-500/20 transition duration-200 hover:-translate-y-0.5 hover:from-blue-700 hover:to-indigo-700 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? "Resetting Password..." : "Reset Password"}
           </button>
+
         </form>
 
-        <p className="text-center text-gray-500 mt-6">
+        <p className="mt-7 text-center text-sm text-slate-500">
           Remember your password?{" "}
           <Link
             to="/login"
-            className="text-blue-600 font-medium hover:underline"
+            className="font-semibold text-blue-600 transition hover:text-indigo-700 hover:underline"
           >
             Back to Login
           </Link>
         </p>
+
+        <div className="mt-6 border-t border-slate-100 pt-5 text-center">
+          <p className="text-xs text-slate-400">
+            Academic Hub · Secure Account Recovery
+          </p>
+        </div>
+
       </div>
     </div>
   )

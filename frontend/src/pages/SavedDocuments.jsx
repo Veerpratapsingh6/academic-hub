@@ -6,6 +6,10 @@ import api from "../api"
 function SavedDocuments() {
   const [documents, setDocuments] = useState([])
   const [loading, setLoading] = useState(true)
+  const [confirmDocumentId, setConfirmDocumentId] = useState(null)
+  const [actionLoading, setActionLoading] = useState(false)
+  const [actionMessage, setActionMessage] = useState("")
+  const [actionMessageType, setActionMessageType] = useState("success")
 
   useEffect(() => {
     const fetchSavedDocuments = async () => {
@@ -24,38 +28,94 @@ function SavedDocuments() {
 
 
   
-const handleUnsave = async (documentId) => {
+
+const handleUnsave = async () => {
+
+{actionMessage && (
+  <div
+    className={`fixed right-5 top-5 z-[110] flex items-center gap-3 rounded-xl border bg-white px-5 py-4 text-sm font-medium shadow-xl ${
+      actionMessageType === "success"
+        ? "border-green-200 text-green-700"
+        : "border-red-200 text-red-700"
+    }`}
+  >
+    <span className="text-lg">
+      {actionMessageType === "success" ? "✓" : "⚠"}
+    </span>
+    {actionMessage}
+  </div>
+)}
+
+
+  if (!confirmDocumentId) return
+
+  setActionLoading(true)
+
   try {
-    await api.delete(`/documents/${documentId}/save`)
+    await api.delete(`/documents/${confirmDocumentId}/save`)
 
     setDocuments((previousDocuments) =>
-      previousDocuments.filter((item) => item.id !== documentId)
+      previousDocuments.filter((item) => item.id !== confirmDocumentId)
     )
+
+    setConfirmDocumentId(null)
+    setActionMessageType("success")
+    setActionMessage("Document removed from saved collection.")
+    setTimeout(() => setActionMessage(""), 2500)
   } catch (error) {
     console.error("Failed to unsave document:", error)
-    alert(error.response?.data?.detail || "Failed to remove saved document.")
+    setActionMessageType("error")
+    setActionMessage(
+      error.response?.data?.detail || "Failed to remove saved document."
+    )
+    setTimeout(() => setActionMessage(""), 2500)
+  } finally {
+    setActionLoading(false)
   }
 }
 
-
-  if (loading) {
-    return (
-      <div className="min-w-0 p-4 sm:p-6 lg:p-8">
-        <div className="h-8 w-56 animate-pulse rounded-lg bg-gray-200" />
-        <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {[1, 2, 3].map((item) => (
-            <div
-              key={item}
-              className="h-44 animate-pulse rounded-2xl border border-gray-200 bg-gray-100"
-            />
-          ))}
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="min-h-full min-w-0 bg-gray-50 p-4 sm:p-6 lg:p-8">
+
+      {confirmDocumentId && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl">
+      
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-2xl">
+              🗑️
+            </div>
+      
+            <h2 className="text-lg font-bold text-gray-900">
+              Remove Saved Document?
+            </h2>
+      
+            <p className="mt-2 text-sm leading-6 text-gray-500">
+              Are you sure you want to remove this document from your saved collection?
+              You can save it again anytime.
+            </p>
+      
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setConfirmDocumentId(null)}
+                disabled={actionLoading}
+                className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+      
+              <button
+                onClick={handleUnsave}
+                disabled={actionLoading}
+                className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {actionLoading ? "Removing..." : "Yes, Remove"}
+              </button>
+            </div>
+      
+          </div>
+        </div>
+      )}
+      
       {/* Page Header */}
       <div className="mb-8">
         <p className="mb-2 text-sm font-medium text-blue-600">
@@ -143,12 +203,14 @@ const handleUnsave = async (documentId) => {
                     View Details →
                   </Link>
                 
+                 
                   <button
-                    onClick={() => handleUnsave(document.id)}
-                    className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50"
+                    onClick={() => setConfirmDocumentId(document.id)}
+                    className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 transition hover:border-red-300 hover:bg-red-50"
                   >
                     Unsave
                   </button>
+                  
                 </div>
 
               </div>

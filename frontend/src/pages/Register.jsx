@@ -15,17 +15,17 @@ function Register() {
   const [passwordError, setPasswordError] = useState("")
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4 md:p-6">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 px-4 py-10 sm:px-6">
 
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-sm border border-gray-200 p-5 md:p-8">
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-white/80 bg-white/90 p-6 shadow-xl shadow-slate-200/60 backdrop-blur-sm sm:p-8">
 
         <div className="text-center mb-8">
 
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
             Create Account
           </h1>
-
-          <p className="text-gray-500 mt-2">
+          
+          <p className="mt-2 text-sm text-slate-500">
             Join the Academic Hub community
           </p>
 
@@ -127,7 +127,7 @@ function Register() {
 
           <div>
 
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-slate-700">
               Full Name
             </label>
 
@@ -136,7 +136,7 @@ function Register() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Enter your name"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
             />
 
             {nameError && (
@@ -149,7 +149,7 @@ function Register() {
 
           <div>
 
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-slate-700">
               Email
             </label>
 
@@ -158,7 +158,7 @@ function Register() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="Enter your email"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
             />
 
             {emailError && (
@@ -171,7 +171,7 @@ function Register() {
 
           <div>
 
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-slate-700">
               Password
             </label>
 
@@ -180,13 +180,13 @@ function Register() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Create a password"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
             />
             
-            <p className="text-xs text-gray-500 mt-2">
+            <p className="mt-3 text-xs font-medium text-slate-600">
               Password must contain:
             </p>
-            <ul className="text-xs text-gray-500 mt-1 space-y-1">
+            <ul className="mt-2 space-y-1.5 text-xs text-slate-500">
               <li>• At least 8 characters</li>
               <li>• One uppercase letter (A-Z)</li>
               <li>• One lowercase letter (a-z)</li>
@@ -205,20 +205,20 @@ function Register() {
 
           <button
             type="submit"
-            className="w-full bg-blue-600 text-white py-3 rounded-lg font-medium hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition"
+            className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 py-3.5 font-semibold text-white shadow-lg shadow-blue-500/20 transition duration-200 hover:-translate-y-0.5 hover:from-blue-700 hover:to-indigo-700 hover:shadow-xl focus:outline-none focus:ring-4 focus:ring-blue-500/20"
           >
             Create Account
           </button>
 
         </form>
 
-        <p className="text-center text-gray-500 mt-6">
+        <p className="mt-7 text-center text-sm text-slate-500">
 
           Already have an account?{" "}
 
           <Link
             to="/login"
-            className="text-blue-600 font-medium hover:underline"
+            className="font-semibold text-blue-600 transition hover:text-indigo-700 hover:underline"
           >
             Login
           </Link>

@@ -18,6 +18,7 @@ function UploadModal() {
   const [loadingDepartments, setLoadingDepartments] = useState(true)
   const [loadingSemesters, setLoadingSemesters] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [successMessage, setSuccessMessage] = useState("")
 
   // Load departments
   useEffect(() => {
@@ -113,7 +114,7 @@ function UploadModal() {
     try {
       const response = await api.post("/documents/upload", formData)
 
-      alert(response.data.message)
+      setSuccessMessage(response.data.message || "Document uploaded successfully!")
 
       setTitle("")
       setDepartmentId("")
@@ -138,18 +139,37 @@ function UploadModal() {
     }
   }
 
+  useEffect(() => {
+  if (!successMessage) return
+
+  const timer = setTimeout(() => {
+    setSuccessMessage("")
+  }, 2000)
+
+  return () => clearTimeout(timer)
+}, [successMessage])
+
   const selectClass =
-    "w-full px-4 py-3 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+    "w-full min-w-0 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-800 outline-none transition-all duration-200 placeholder:text-gray-400 hover:border-blue-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
 
   return (
-    <div className="bg-white border border-gray-200 rounded-2xl p-4 md:p-6">
+    <>
+    {successMessage && (
+      <div className="fixed right-5 top-5 z-[100] flex items-center gap-3 rounded-xl border border-green-200 bg-white px-5 py-4 text-sm font-medium text-green-700 shadow-xl">
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-green-100">
+          ✓
+        </span>
+        {successMessage}
+      </div>
+    )}
+    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow duration-300 hover:shadow-md md:p-6">
 
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-gray-900">
+      <div className="mb-6 border-b border-gray-100 bg-gradient-to-r from-blue-50 via-white to-indigo-50 -mx-4 -mt-4 px-4 py-6 md:-mx-6 md:-mt-6 md:px-6">
+       <h2 className="text-2xl font-bold tracking-tight text-gray-900">
           Upload Document
         </h2>
-
-        <p className="text-gray-500 mt-1">
+        
+        <p className="mt-2 text-sm leading-6 text-gray-500">
           Share your study material with other students.
         </p>
       </div>
@@ -157,7 +177,7 @@ function UploadModal() {
       <form onSubmit={handleSubmit} className="space-y-5">
 
         {error && (
-          <div className="bg-red-50 border border-red-200 text-red-600 px-4 py-3 rounded-lg">
+          <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm text-red-700 shadow-sm">
             {error}
           </div>
         )}
@@ -278,7 +298,7 @@ function UploadModal() {
 
           <label
             htmlFor="document-file"
-            className="flex items-center w-full min-w-0 px-4 py-3 border border-gray-300 rounded-lg cursor-pointer hover:border-blue-500 transition"
+            className="flex min-h-16 w-full min-w-0 items-center rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/50 px-4 py-4 cursor-pointer transition-all duration-200 hover:border-blue-500 hover:bg-blue-50"
           >
             <span className="text-gray-700 truncate">
               {file ? file.name : "Choose File"}
@@ -294,9 +314,14 @@ function UploadModal() {
           />
 
           {file && (
-            <p className="text-sm text-green-600 mt-2">
-              ✓ Selected file: {file.name}
-            </p>
+            <div className="mt-3 flex min-w-0 items-center gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-3 text-sm text-green-700">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-green-100 font-bold">
+                ✓
+              </span>
+              <span className="min-w-0 truncate">
+                Selected file: {file.name}
+              </span>
+            </div>
           )}
         </div>
 
@@ -304,13 +329,14 @@ function UploadModal() {
         <button
           type="submit"
           disabled={uploading}
-          className="w-full bg-blue-600 text-white py-3 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition"
+          className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-3.5 font-semibold text-white shadow-md shadow-blue-200 transition-all duration-300 hover:-translate-y-0.5 hover:from-blue-700 hover:to-indigo-700 hover:shadow-lg hover:shadow-blue-200 focus:outline-none focus:ring-4 focus:ring-blue-200 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {uploading ? "Uploading..." : "Upload Document"}
         </button>
 
       </form>
     </div>
+    </>
   )
 }
 

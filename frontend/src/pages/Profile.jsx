@@ -87,34 +87,43 @@ const handleSave = async (event) => {
 }
 
 
-  return (
-    <div>
+ 
+return (
+  <div className="min-w-0 space-y-6">
 
-      {/* Page Header */}
-      <div className="mb-8">
+    {/* Page Header */}
+    <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-600 px-6 py-8 shadow-lg sm:px-8">
+      <div className="absolute -right-12 -top-16 h-48 w-48 rounded-full bg-white/10" />
+      <div className="absolute -bottom-20 right-32 h-40 w-40 rounded-full bg-white/10" />
 
-        <p className="text-blue-600 font-medium">
-          ACCOUNT
+      <div className="relative">
+        <p className="text-sm font-semibold uppercase tracking-widest text-blue-100">
+          Account Settings
         </p>
 
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 mt-1">
+        <h1 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
           My Profile
         </h1>
 
-        <p className="text-gray-500 mt-2">
-          Manage your profile and view your academic activity.
+        <p className="mt-2 max-w-xl text-sm leading-6 text-blue-100 sm:text-base">
+          Manage your personal information and keep your academic profile up to date.
         </p>
-
       </div>
+    </div>
 
-      {/* Profile Card */}
-      <div className="bg-white border border-gray-200 rounded-2xl p-5 md:p-8">
+    {/* Main Profile Card */}
+    <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
 
-        <div className="flex flex-col md:flex-row items-center md:items-start gap-6">
+      {/* Profile Banner */}
+      <div className="h-28 bg-gradient-to-r from-slate-100 via-blue-50 to-indigo-100 sm:h-36" />
 
-          {/* Profile Avatar */}
+      <div className="px-5 pb-6 sm:px-8">
 
-          <div className="w-24 h-24 rounded-full bg-blue-600 text-white flex items-center justify-center text-3xl font-bold">
+        {/* User Information */}
+        <div className="-mt-12 flex flex-col items-center gap-5 sm:-mt-14 sm:flex-row sm:items-end">
+
+          {/* Avatar */}
+          <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border-4 border-white bg-gradient-to-br from-blue-600 to-indigo-700 text-3xl font-bold text-white shadow-lg sm:h-28 sm:w-28 sm:text-4xl">
             {user?.name
               ? user.name
                   .trim()
@@ -125,222 +134,265 @@ const handleSave = async (event) => {
               : "..."}
           </div>
 
+          <div className="min-w-0 flex-1 text-center sm:pb-1 sm:text-left">
+            <h2 className="break-words text-xl font-bold text-gray-900 sm:text-2xl">
+              {user?.name || "Loading..."}
+            </h2>
 
-          {/* User Information */}
+            <p className="mt-1 text-sm font-medium text-blue-600">
+              {user?.department
+                ? `${user.department} Student`
+                : "Student"}
+            </p>
 
-<div className="text-center md:text-left flex-1 min-w-0">
+            <p className="mt-1 break-words text-sm text-gray-500">
+              {user?.college || "College / University not specified"}
+            </p>
+          </div>
 
-  <h2 className="text-xl sm:text-2xl font-bold text-gray-900 break-words">
-    {user?.name || "Loading..."}
-  </h2>
+          <button
+            type="button"
+            disabled={!user || saving}
+            onClick={() => {
+              setMessage("")
 
-<p className="text-gray-500 mt-1">
-  {user?.department
-    ? `${user.department} Student`
-    : "Student"}
-</p>
+              if (isEditing) {
+                setFormData({
+                  name: user?.name || "",
+                  department: user?.department || "",
+                  year: user?.year || "",
+                  college: user?.college || ""
+                })
+              }
 
-<p className="text-gray-500 mt-1">
-  {user?.college || "College / University not specified"}
-</p>
-
-
-<button
-  type="button"
-  disabled={!user || saving}
-
-onClick={() => {
-  setMessage("")
-
-  if (isEditing) {
-    setFormData({
-      name: user?.name || "",
-      department: user?.department || "",
-      year: user?.year || ""
-    })
-  }
-
-  setIsEditing(!isEditing)
-}}
-
-  className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition"
->
-  {isEditing ? "Cancel Editing" : "Edit Profile"}
-</button>
-
-
-</div>
-
+              setIsEditing(!isEditing)
+            }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <span>{isEditing ? "✕" : "✎"}</span>
+            {isEditing ? "Cancel Editing" : "Edit Profile"}
+          </button>
 
         </div>
 
+        {/* Edit Profile Form */}
+        {isEditing && (
+          <form
+            onSubmit={handleSave}
+            className="mt-8 rounded-2xl border border-blue-100 bg-blue-50/40 p-5 sm:p-7"
+          >
+            <div className="mb-6">
+              <h3 className="text-lg font-bold text-gray-900">
+                Edit Your Details
+              </h3>
+              <p className="mt-1 text-sm text-gray-500">
+                Update your academic and personal information.
+              </p>
+            </div>
 
-{isEditing && (
-  <form onSubmit={handleSave} className="mt-8 p-5 bg-gray-50 rounded-xl space-y-5">
-    <h3 className="text-lg font-semibold text-gray-900">
-      Edit Your Details
-    </h3>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
 
-    <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">
-        Full Name
-      </label>
-      <input
-        type="text"
-        value={formData.name}
-        onChange={(event) =>
-          setFormData({ ...formData, name: event.target.value })
-        }
-        required
-        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  value={formData.name}
+                  onChange={(event) =>
+                    setFormData({ ...formData, name: event.target.value })
+                  }
+                  required
+                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
 
-    <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">
-        Department
-      </label>
-      <input
-        type="text"
-        value={formData.department}
-        onChange={(event) =>
-          setFormData({ ...formData, department: event.target.value })
-        }
-        placeholder="e.g. Computer Science & Engineering"
-        className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-    </div>
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Department
+                </label>
+                <input
+                  type="text"
+                  value={formData.department}
+                  onChange={(event) =>
+                    setFormData({ ...formData, department: event.target.value })
+                  }
+                  placeholder="e.g. Computer Science & Engineering"
+                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
 
-    <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">
-        Year
-      </label>
-      <select
-        value={formData.year}
-        onChange={(event) =>
-          setFormData({ ...formData, year: event.target.value })
-        }
-        className="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-      >
-        <option value="">Select Year</option>
-        <option value="1st Year">1st Year</option>
-        <option value="2nd Year">2nd Year</option>
-        <option value="3rd Year">3rd Year</option>
-        <option value="4th Year">4th Year</option>
-      </select>
-    </div>
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Academic Year
+                </label>
+                <select
+                  value={formData.year}
+                  onChange={(event) =>
+                    setFormData({ ...formData, year: event.target.value })
+                  }
+                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                >
+                  <option value="">Select Year</option>
+                  <option value="1st Year">1st Year</option>
+                  <option value="2nd Year">2nd Year</option>
+                  <option value="3rd Year">3rd Year</option>
+                  <option value="4th Year">4th Year</option>
+                </select>
+              </div>
 
-    <div>
-      <label className="block text-sm font-medium text-gray-700 mb-1">
-        College / University
-      </label>
-    
-      <input
-        type="text"
-        value={formData.college}
-        onChange={(e) =>
-          setFormData({
-            ...formData,
-            college: e.target.value
-          })
-        }
-        placeholder="Enter your college or university"
-        className="w-full rounded-lg border border-gray-300 px-3 py-2 outline-none focus:border-black"
-      />
-    </div>
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  College / University
+                </label>
+                <input
+                  type="text"
+                  value={formData.college}
+                  onChange={(event) =>
+                    setFormData({ ...formData, college: event.target.value })
+                  }
+                  placeholder="Enter your college or university"
+                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
 
-    <div className="flex flex-col sm:flex-row gap-3">
-      <button
-        type="submit"
-        disabled={saving}
-        className="px-5 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 transition"
-      >
-        {saving ? "Saving..." : "Save Changes"}
-      </button>
+            </div>
 
-      <button
-        type="button"
-        onClick={() => {
-          setIsEditing(false)
-          setMessage("")
-          setFormData({
-            name: user?.name || "",
-            department: user?.department || "",
-            year: user?.year || ""
-          })
-        }}
-        className="px-5 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 transition"
-      >
-        Cancel
-      </button>
-    </div>
-  </form>
-)}
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? "Saving Changes..." : "Save Changes"}
+              </button>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditing(false)
+                  setMessage("")
+                  setFormData({
+                    name: user?.name || "",
+                    department: user?.department || "",
+                    year: user?.year || "",
+                    college: user?.college || ""
+                  })
+                }}
+                className="rounded-xl border border-gray-200 bg-white px-6 py-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-100"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
 
-{message && (
-  <div
-    role="status"
-    className={`mt-6 rounded-lg p-3 text-sm ${
-      message.includes("successfully")
-        ? "bg-green-50 text-green-700"
-        : "bg-red-50 text-red-700"
-    }`}
-  >
-    {message}
-  </div>
-)}
-
+        {/* Success / Error Message */}
+        {message && (
+          <div
+            role="status"
+            className={`mt-6 flex items-start gap-3 rounded-xl border p-4 text-sm font-medium ${
+              message.includes("successfully")
+                ? "border-green-200 bg-green-50 text-green-700"
+                : "border-red-200 bg-red-50 text-red-700"
+            }`}
+          >
+            <span className="text-lg">
+              {message.includes("successfully") ? "✓" : "⚠"}
+            </span>
+            <p>{message}</p>
+          </div>
+        )}
 
         {/* Profile Information */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-8">
-
-          <div className="bg-gray-50 rounded-xl p-5">
-            <p className="text-sm text-gray-500">
-              Email
-            </p>
-
-            <p className="font-semibold text-gray-900 mt-1">
-              {user?.email || "Loading..."}
+        <div className="mt-9">
+          <div className="mb-5">
+            <h3 className="text-lg font-bold text-gray-900">
+              Personal Information
+            </h3>
+            <p className="mt-1 text-sm text-gray-500">
+              Your registered account and academic details.
             </p>
           </div>
 
-          <div className="bg-gray-50 rounded-xl p-5">
-            <p className="text-sm text-gray-500">
-              Department
-            </p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 
-            <p className="font-semibold text-gray-900 mt-1">
-              {user?.department || "Not specified"}
-            </p>
+            {/* Email */}
+            <div className="rounded-2xl border border-gray-200 bg-gray-50/70 p-5 transition hover:border-blue-200 hover:bg-blue-50/40">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-xl">
+                  ✉
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Email Address
+                  </p>
+                  <p className="mt-1 break-all text-sm font-bold text-gray-900">
+                    {user?.email || "Loading..."}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Department */}
+            <div className="rounded-2xl border border-gray-200 bg-gray-50/70 p-5 transition hover:border-indigo-200 hover:bg-indigo-50/40">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-100 text-xl">
+                  🎓
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Department
+                  </p>
+                  <p className="mt-1 break-words text-sm font-bold text-gray-900">
+                    {user?.department || "Not specified"}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Academic Year */}
+            <div className="rounded-2xl border border-gray-200 bg-gray-50/70 p-5 transition hover:border-purple-200 hover:bg-purple-50/40">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-100 text-xl">
+                  📅
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Academic Year
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-gray-900">
+                    {user?.year || "Not specified"}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Uploaded Documents */}
+            <div className="rounded-2xl border border-gray-200 bg-gray-50/70 p-5 transition hover:border-emerald-200 hover:bg-emerald-50/40">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-xl">
+                  📚
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                    Documents Uploaded
+                  </p>
+                  <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">
+                    {stats.uploaded_documents}
+                  </p>
+                </div>
+              </div>
+            </div>
+
           </div>
-
-          <div className="bg-gray-50 rounded-xl p-5">
-            <p className="text-sm text-gray-500">
-              Year
-            </p>
-
-            <p className="font-semibold text-gray-900 mt-1">
-              {user?.year || "Not specified"}
-            </p>
-          </div>
-
-          <div className="bg-gray-50 rounded-xl p-5">
-            <p className="text-sm text-gray-500">
-              Documents Uploaded
-            </p>
-
-            <p className="font-semibold text-gray-900 mt-1">
-              {stats.uploaded_documents}
-            </p>
-          </div>
-
         </div>
 
       </div>
-
     </div>
-  )
+  </div>
+)
+
 }
 
 export default Profile

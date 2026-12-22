@@ -1254,9 +1254,14 @@ def get_subjects(
             detail="Semester not found."
         )
 
-    subjects = db.query(models.Subject).filter(
+    subjects = db.query(models.Subject).join(
+        models.Document,
+        models.Document.subject_id == models.Subject.id
+    ).filter(
         models.Subject.semester_id == semester_id
-    ).order_by(models.Subject.name).all()
+    ).distinct().order_by(
+        models.Subject.name
+    ).all()
 
     return {
         "subjects": [
@@ -1418,6 +1423,7 @@ def delete_document(
         )
 
     file_path = document.file_path
+    subject_id = document.subject_id
 
 
     try:
@@ -1434,6 +1440,22 @@ def delete_document(
         ).delete(synchronize_session=False)
 
         db.delete(document)
+        db.flush()
+        
+        # Delete subject if no documents are left
+        if subject_id is not None:
+            remaining_document = db.query(models.Document).filter(
+                models.Document.subject_id == subject_id
+            ).first()
+        
+            if remaining_document is None:
+                subject_record = db.query(models.Subject).filter(
+                    models.Subject.id == subject_id
+                ).first()
+        
+                if subject_record:
+                    db.delete(subject_record)
+        
         db.commit()
 
     except Exception:
