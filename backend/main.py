@@ -514,6 +514,47 @@ def get_current_user(
 
     return user
 
+def get_current_admin(
+    current_user=Depends(get_current_user)
+):
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Admin access required."
+        )
+
+    return current_user
+
+@app.get("/admin/analytics")
+def get_admin_analytics(
+    current_admin=Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    total_users = db.query(models.User).count()
+
+    total_documents = db.query(models.Document).count()
+
+    total_downloads = db.query(
+        func.sum(models.Document.downloads)
+    ).scalar() or 0
+
+    total_ratings = db.query(models.Rating).count()
+
+    total_comments = db.query(models.Comment).count()
+
+    total_saved_documents = db.query(
+        models.SavedDocument
+    ).count()
+
+    return {
+        "total_users": total_users,
+        "total_documents": total_documents,
+        "total_downloads": total_downloads,
+        "total_ratings": total_ratings,
+        "total_comments": total_comments,
+        "total_saved_documents": total_saved_documents
+    }
+
 @app.get("/auth/me")
 def get_me(current_user: models.User = Depends(get_current_user)):
     return {
@@ -522,7 +563,8 @@ def get_me(current_user: models.User = Depends(get_current_user)):
         "email": current_user.email,
         "department": current_user.department,
         "year": current_user.year,
-        "college": current_user.college
+        "college": current_user.college,
+        "role": current_user.role
     }
 
 
@@ -988,7 +1030,13 @@ def submit_document_rating(
             rating=rating_data.rating
         )
         db.add(new_rating)
-
+    activity = models.UserActivity(
+        user_id=current_user.id,
+        document_id=document_id,
+        activity_type="rating"
+    )
+    
+    db.add(activity)
     db.commit()
 
     return {
@@ -1145,6 +1193,30 @@ def upload_document(
             )
         
             db.add(new_document)
+            db.flush()
+
+
+            activity = models.UserActivity(
+                user_id=current_user.id,
+                document_id=new_document.id,
+                activity_type="upload"
+            )
+            
+            db.add(activity)
+
+            department_users = db.query(models.User).filter(
+                models.User.department == department.name,
+                models.User.id != current_user.id
+            ).all()
+            
+            for user in department_users:
+                notification = models.Notification(
+                    user_id=user.id,
+                    title="New Document Uploaded",
+                    message=f"{current_user.name} uploaded '{new_document.title}' in your department.",
+                    type="new_document"
+                )
+                db.add(notification)
             db.commit()
             db.refresh(new_document)
 
@@ -1308,6 +1380,136 @@ def get_documents(
             for document in documents
         ]
     }
+
+@app.get("/my-uploads")
+def get_my_uploads(
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    documents = db.query(models.Document).filter(
+        models.Document.user_id == current_user.id
+    ).order_by(
+        models.Document.id.desc()
+    ).all()
+
+    return [
+        {
+            "id": document.id,
+            "title": document.title,
+            "subject": document.subject,
+            "subject_id": document.subject_id,
+            "description": document.description,
+            "downloads": document.downloads
+        }
+        for document in documents
+    ]
+
+@app.get("/my-activity")
+def get_my_activity(
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    activities = db.query(models.UserActivity).filter(
+        models.UserActivity.user_id == current_user.id
+    ).order_by(
+        models.UserActivity.created_at.desc()
+    ).limit(50).all()
+
+    return [
+        {
+            "id": activity.id,
+            "activity_type": activity.activity_type,
+            "document_id": activity.document_id,
+            "document_title": (
+                db.query(models.Document.title).filter(
+                    models.Document.id == activity.document_id
+                ).scalar()
+                if activity.document_id else None
+            ),
+            "created_at": activity.created_at
+        }
+        for activity in activities
+    ]
+
+@app.get("/recommendations")
+def get_recommendations(
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    saved_document_ids = db.query(
+        models.SavedDocument.document_id
+    ).filter(
+        models.SavedDocument.user_id == current_user.id
+    ).subquery()
+
+    recommendations = db.query(
+        models.Document,
+        func.avg(models.Rating.rating).label("avg_rating")
+    ).join(
+        models.Subject,
+        models.Document.subject_id == models.Subject.id
+    ).join(
+        models.Semester,
+        models.Subject.semester_id == models.Semester.id
+    ).join(
+        models.Department,
+        models.Semester.department_id == models.Department.id
+    ).outerjoin(
+        models.Rating,
+        models.Rating.document_id == models.Document.id
+    ).filter(
+        models.Department.name == current_user.department,
+        models.Document.user_id != current_user.id,
+        ~models.Document.id.in_(saved_document_ids)
+    ).group_by(
+        models.Document.id
+    ).order_by(
+        func.avg(models.Rating.rating).desc().nullslast(),
+        models.Document.downloads.desc()
+    ).limit(10).all()
+
+    return [
+        {
+            "id": document.id,
+            "title": document.title,
+            "subject": document.subject,
+            "subject_id": document.subject_id,
+            "description": document.description,
+            "rating": round(float(avg_rating or 0), 1),
+            "downloads": document.downloads
+        }
+        for document, avg_rating in recommendations
+    ]
+
+@app.get("/trending")
+def get_trending_resources(
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    trending = db.query(
+        models.Document,
+        func.avg(models.Rating.rating).label("avg_rating")
+    ).outerjoin(
+        models.Rating,
+        models.Rating.document_id == models.Document.id
+    ).group_by(
+        models.Document.id
+    ).order_by(
+        models.Document.downloads.desc(),
+        func.avg(models.Rating.rating).desc().nullslast()
+    ).limit(10).all()
+
+    return [
+        {
+            "id": document.id,
+            "title": document.title,
+            "subject": document.subject,
+            "description": document.description,
+            "rating": round(float(avg_rating or 0), 1),
+            "downloads": document.downloads
+        }
+        for document, avg_rating in trending
+    ]
 
 
 @app.post("/documents/search")
@@ -1502,6 +1704,13 @@ def download_document(
     file_extension = os.path.splitext(document.file_path)[1]
 
     document.downloads += 1
+    activity = models.UserActivity(
+        user_id=current_user.id,
+        document_id=document.id,
+        activity_type="download"
+    )
+    
+    db.add(activity)
 
     print("Downloads before commit:", document.downloads)
     db.commit()
@@ -1615,6 +1824,13 @@ def create_comment(
     )
 
     db.add(new_comment)
+    activity = models.UserActivity(
+        user_id=current_user.id,
+        document_id=document_id,
+        activity_type="comment"
+    )
+    
+    db.add(activity)
     db.commit()
     db.refresh(new_comment)
 
@@ -1654,6 +1870,14 @@ def save_document(
     )
 
     db.add(saved_document)
+    activity = models.UserActivity(
+        user_id=current_user.id,
+        document_id=document_id,
+        activity_type="save"
+    )
+    
+    db.add(activity)
+    
     db.commit()
 
     return {"message": "Document saved successfully."}
@@ -1681,7 +1905,62 @@ def unsave_document(
 
     return {"message": "Document removed from saved documents."}
 
+@app.get("/notifications")
+def get_notifications(
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    notifications = db.query(models.Notification).filter(
+        models.Notification.user_id == current_user.id
+    ).order_by(
+        models.Notification.created_at.desc()
+    ).all()
 
+    return [
+        {
+            "id": notification.id,
+            "title": notification.title,
+            "message": notification.message,
+            "type": notification.type,
+            "is_read": notification.is_read,
+            "created_at": notification.created_at
+        }
+        for notification in notifications
+    ]
+
+@app.patch("/notifications/{notification_id}/read")
+def mark_notification_read(
+    notification_id: int,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    notification = db.query(models.Notification).filter(
+        models.Notification.id == notification_id,
+        models.Notification.user_id == current_user.id
+    ).first()
+
+    if notification is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Notification not found."
+        )
+
+    notification.is_read = True
+    db.commit()
+
+    return {"message": "Notification marked as read."}
+
+@app.get("/notifications/unread-count")
+def get_unread_notification_count(
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    count = db.query(models.Notification).filter(
+        models.Notification.user_id == current_user.id,
+        models.Notification.is_read == False
+    ).count()
+
+    return {"unread_count": count}
 
 @app.get("/documents/saved")
 def get_saved_documents(

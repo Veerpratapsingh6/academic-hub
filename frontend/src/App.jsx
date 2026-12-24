@@ -14,6 +14,8 @@ import Profile from "./pages/Profile"
 import ProtectedRoute from "./components/ProtectedRoute"
 import { AuthProvider } from "./context/AuthContext"
 import SavedDocuments from "./pages/SavedDocuments"
+import AdminDashboard from "./pages/AdminDashboard"
+import AdminRoute from "./components/AdminRoute"
 
 function App() {
   return (
@@ -34,6 +36,9 @@ function App() {
               element={<DocumentDetails />}
             />
             <Route path="/profile" element={<Profile />} />
+            <Route element={<AdminRoute />}>
+              <Route path="/admin" element={<AdminDashboard />} />
+            </Route>
             <Route path="/saved" element={<SavedDocuments />} />
           </Route>
         </Route>

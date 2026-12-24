@@ -21,6 +21,8 @@ class User(Base):
 
     college = Column(String, nullable=True)
 
+    role = Column(String, default="student", nullable=False)
+
 
 class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
@@ -345,4 +347,24 @@ class PasswordResetToken(Base):
     is_used = Column(Boolean, default=False, nullable=False)
 
 
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    title = Column(String, nullable=False)
+    message = Column(Text, nullable=False)
+    type = Column(String, nullable=False)
+    is_read = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserActivity(Base):
+    __tablename__ = "user_activities"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    document_id = Column(Integer, ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
+    activity_type = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 

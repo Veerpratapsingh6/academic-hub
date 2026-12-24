@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext"
 
 function Sidebar() {
   const navigate = useNavigate()
-  const { isLoggedIn, logout } = useAuth()
+  const { isLoggedIn, logout, user } = useAuth()
 
   const navItems = [
     {
@@ -43,6 +43,20 @@ function Sidebar() {
         <path d="M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18l-6-4-6 4z" />
       ),
     },
+    ...(user?.role === "admin"
+  ? [
+      {
+        name: "Admin Panel",
+        path: "/admin",
+        icon: (
+          <>
+            <path d="M12 3 4 6v5c0 5.1 3.4 9.3 8 10 4.6-.7 8-4.9 8-10V6l-8-3Z" />
+            <path d="m9 12 2 2 4-4" />
+          </>
+        ),
+      },
+    ]
+  : []),
     {
       name: "Profile",
       path: "/profile",

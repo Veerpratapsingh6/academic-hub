@@ -6,15 +6,19 @@ const AuthContext = createContext()
 
 export function AuthProvider({ children }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
+  const [user, setUser] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
     const checkAuth = async () => {
       try {
-        await api.get("/auth/me")
+        const response = await api.get("/auth/me")
+        setUser(response.data)
+        console.log("Logged-in user:", response.data)
         setIsLoggedIn(true)
       } catch (error) {
         setIsLoggedIn(false)
+        setUser(null)
       } finally {
         setIsLoading(false)
       }
@@ -33,9 +37,16 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
-  const login = () => {
+  const login = async () => {
+  try {
+    const response = await api.get("/auth/me")
+    setUser(response.data)
     setIsLoggedIn(true)
+  } catch (error) {
+    setUser(null)
+    setIsLoggedIn(false)
   }
+}
 
   const logout = async () => {
     try {
@@ -44,12 +55,13 @@ export function AuthProvider({ children }) {
       console.error("Logout failed:", error)
     } finally {
       setIsLoggedIn(false)
+      setUser(null)
     }
   }
 
   return (
     <AuthContext.Provider
-      value={{ isLoggedIn, isLoading, login, logout }}
+      value={{ isLoggedIn, isLoading, user, login, logout }}
     >
       {children}
     </AuthContext.Provider>
