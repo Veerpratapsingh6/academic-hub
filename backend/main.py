@@ -300,6 +300,28 @@ def semantic_search(
 class CommentCreate(BaseModel):
     text: str
 
+class ReportCreate(BaseModel):
+    target_type: str = Field(
+        pattern="^(document|comment)$"
+    )
+
+    target_id: int = Field(gt=0)
+
+    reason: str = Field(
+        min_length=3,
+        max_length=100
+    )
+
+    description: str | None = Field(
+        default=None,
+        max_length=1000
+    )
+
+class ReportStatusUpdate(BaseModel):
+    status: str = Field(
+        pattern="^(reviewed|resolved|rejected)$"
+    )
+
 
 class AskGeminiRequest(BaseModel):
     question: str = Field(
@@ -512,6 +534,12 @@ def get_current_user(
             detail="User not found"
         )
 
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Your account has been deactivated."
+        )
+
     return user
 
 def get_current_admin(
@@ -525,13 +553,72 @@ def get_current_admin(
 
     return current_user
 
+@app.post("/reports")
+def create_report(
+    report_data: ReportCreate,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    # Check whether target exists
+    if report_data.target_type == "document":
+        target = db.query(models.Document).filter(
+            models.Document.id == report_data.target_id
+        ).first()
+
+    else:
+        target = db.query(models.Comment).filter(
+            models.Comment.id == report_data.target_id
+        ).first()
+
+    if target is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Reported content not found."
+        )
+
+    # Prevent duplicate reports
+    existing_report = db.query(models.Report).filter(
+        models.Report.reporter_id == current_user.id,
+        models.Report.target_type == report_data.target_type,
+        models.Report.target_id == report_data.target_id
+    ).first()
+
+    if existing_report:
+        raise HTTPException(
+            status_code=409,
+            detail="You have already reported this content."
+        )
+
+    new_report = models.Report(
+        reporter_id=current_user.id,
+        target_type=report_data.target_type,
+        target_id=report_data.target_id,
+        reason=report_data.reason.strip(),
+        description=(
+            report_data.description.strip()
+            if report_data.description
+            else None
+        ),
+        status="pending"
+    )
+
+    db.add(new_report)
+    db.commit()
+    db.refresh(new_report)
+
+    return {
+        "message": "Report submitted successfully.",
+        "report_id": new_report.id,
+        "status": new_report.status
+    }
+
 @app.get("/admin/analytics")
 def get_admin_analytics(
     current_admin=Depends(get_current_admin),
     db: Session = Depends(get_db)
 ):
+    # Basic platform statistics
     total_users = db.query(models.User).count()
-
     total_documents = db.query(models.Document).count()
 
     total_downloads = db.query(
@@ -539,20 +626,384 @@ def get_admin_analytics(
     ).scalar() or 0
 
     total_ratings = db.query(models.Rating).count()
-
     total_comments = db.query(models.Comment).count()
-
     total_saved_documents = db.query(
         models.SavedDocument
     ).count()
+
+    # Upload statistics
+    total_uploads = db.query(
+        models.UserActivity
+    ).filter(
+        models.UserActivity.activity_type == "upload"
+    ).count()
+
+    # Activity insights
+    total_activities = db.query(
+        models.UserActivity
+    ).count()
+
+    active_users = db.query(
+        func.count(
+            func.distinct(models.UserActivity.user_id)
+        )
+    ).scalar() or 0
+
+    # Most active users
+    active_users_data = db.query(
+        models.User.id,
+        models.User.name,
+        models.User.email,
+        func.count(models.UserActivity.id).label("activity_count")
+    ).join(
+        models.UserActivity,
+        models.User.id == models.UserActivity.user_id
+    ).group_by(
+        models.User.id,
+        models.User.name,
+        models.User.email
+    ).order_by(
+        func.count(models.UserActivity.id).desc()
+    ).limit(5).all()
+
+    most_active_users = [
+        {
+            "user_id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "activity_count": user.activity_count
+        }
+        for user in active_users_data
+    ]
+
+    # Most popular documents (by downloads)
+    popular_documents_data = db.query(
+        models.Document.id,
+        models.Document.title,
+        models.Document.downloads
+    ).order_by(
+        models.Document.downloads.desc()
+    ).limit(5).all()
+
+    most_popular_documents = [
+        {
+            "document_id": document.id,
+            "title": document.title,
+            "downloads": document.downloads
+        }
+        for document in popular_documents_data
+    ]
+
+    # Activity trends (latest 7 active dates)
+    activity_trends_data = db.query(
+        func.date(
+            models.UserActivity.created_at
+        ).label("activity_date"),
+        func.count(
+            models.UserActivity.id
+        ).label("activity_count")
+    ).group_by(
+        func.date(models.UserActivity.created_at)
+    ).order_by(
+        func.date(models.UserActivity.created_at).desc()
+    ).limit(7).all()
+
+    activity_trends = [
+        {
+            "date": str(item.activity_date),
+            "count": item.activity_count
+        }
+        for item in reversed(activity_trends_data)
+    ]
 
     return {
         "total_users": total_users,
         "total_documents": total_documents,
         "total_downloads": total_downloads,
+        "total_uploads": total_uploads,
         "total_ratings": total_ratings,
         "total_comments": total_comments,
-        "total_saved_documents": total_saved_documents
+        "total_saved_documents": total_saved_documents,
+        "total_activities": total_activities,
+        "active_users": active_users,
+        "most_active_users": most_active_users,
+        "most_popular_documents": most_popular_documents,
+        "activity_trends": activity_trends
+    }
+
+
+@app.get("/admin/reports")
+def get_admin_reports(
+    status: str | None = None,
+    current_admin=Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    query = db.query(models.Report)
+
+    if status:
+        allowed_statuses = [
+            "pending",
+            "reviewed",
+            "resolved",
+            "rejected"
+        ]
+
+        if status not in allowed_statuses:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid report status."
+            )
+
+        query = query.filter(
+            models.Report.status == status
+        )
+
+    reports = query.order_by(
+        models.Report.created_at.desc()
+    ).all()
+
+    result = []
+
+    for report in reports:
+        reporter = db.query(models.User).filter(
+            models.User.id == report.reporter_id
+        ).first()
+
+        target = None
+        target_title = None
+        target_owner = None
+        target_document_id = None
+
+        if report.target_type == "document":
+            target = db.query(models.Document).filter(
+                models.Document.id == report.target_id
+            ).first()
+
+            if target:
+                target_title = target.title
+
+                owner = db.query(models.User).filter(
+                    models.User.id == target.user_id
+                ).first()
+
+                target_owner = owner.name if owner else "Unknown"
+
+        elif report.target_type == "comment":
+            target = db.query(models.Comment).filter(
+                models.Comment.id == report.target_id
+            ).first()
+
+            if target:
+                target_title = target.text
+                target_document_id = target.document_id
+
+                owner = db.query(models.User).filter(
+                    models.User.id == target.user_id
+                ).first()
+
+                target_owner = owner.name if owner else "Unknown"
+
+        result.append({
+            "id": report.id,
+            "reporter_id": report.reporter_id,
+            "reporter_name": reporter.name if reporter else "Unknown",
+            "target_type": report.target_type,
+            "target_id": report.target_id,
+            "target_document_id": target_document_id,
+            "target_content": target_title,
+            "target_owner": target_owner,
+            "reason": report.reason,
+            "description": report.description,
+            "status": report.status,
+            "created_at": report.created_at
+        })
+
+    return {
+        "total_reports": len(result),
+        "reports": result
+    }
+
+@app.get("/admin/activities")
+def get_admin_activities(
+    activity_type: str | None = None,
+    db: Session = Depends(get_db),
+    current_admin=Depends(get_current_admin)
+):
+    query = db.query(models.UserActivity)
+
+    if activity_type:
+        allowed_types = [
+            "upload",
+            "download",
+            "rating",
+            "comment",
+            "save"
+        ]
+
+        if activity_type not in allowed_types:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid activity type."
+            )
+
+        query = query.filter(
+            models.UserActivity.activity_type == activity_type
+        )
+
+    activities = query.order_by(
+        models.UserActivity.created_at.desc()
+    ).limit(100).all()
+
+    result = []
+
+    for activity in activities:
+        user = db.query(models.User).filter(
+            models.User.id == activity.user_id
+        ).first()
+
+        document = None
+
+        if activity.document_id:
+            document = db.query(models.Document).filter(
+                models.Document.id == activity.document_id
+            ).first()
+
+        result.append({
+            "id": activity.id,
+            "user_id": activity.user_id,
+            "user_name": user.name if user else "Unknown",
+            "user_email": user.email if user else "Unknown",
+            "activity_type": activity.activity_type,
+            "document_id": activity.document_id,
+            "document_title": document.title if document else None,
+            "created_at": activity.created_at
+        })
+
+    return {
+        "total_activities": len(result),
+        "activities": result
+    }
+
+
+@app.patch("/admin/reports/{report_id}")
+def update_report_status(
+    report_id: int,
+    status_data: ReportStatusUpdate,
+    current_admin=Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    report = db.query(models.Report).filter(
+        models.Report.id == report_id
+    ).first()
+
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Report not found."
+        )
+
+    report.status = status_data.status
+
+    db.commit()
+    db.refresh(report)
+
+    return {
+        "message": "Report status updated successfully.",
+        "report_id": report.id,
+        "status": report.status
+    }
+
+@app.get("/admin/users")
+def get_all_users(
+    current_admin=Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    users = db.query(models.User).order_by(
+        models.User.id.desc()
+    ).all()
+
+    return [
+        {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "department": user.department,
+            "year": user.year,
+            "college": user.college,
+            "role": user.role,
+            "is_active": user.is_active
+        }
+        for user in users
+    ]
+
+@app.patch("/admin/users/{user_id}/status")
+def update_user_status(
+    user_id: int,
+    is_active: bool,
+    current_admin=Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    user = db.query(models.User).filter(
+        models.User.id == user_id
+    ).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    if user.id == current_admin.id and not is_active:
+        raise HTTPException(
+            status_code=400,
+            detail="You cannot deactivate your own account."
+        )
+
+    user.is_active = is_active
+    db.commit()
+
+    return {
+        "message": "User status updated successfully",
+        "user_id": user.id,
+        "is_active": user.is_active
+    }
+
+@app.patch("/admin/users/{user_id}/role")
+def update_user_role(
+    user_id: int,
+    role: str,
+    current_admin=Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    if role not in ["student", "admin"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid role. Allowed roles: student, admin."
+        )
+
+    user = db.query(models.User).filter(
+        models.User.id == user_id
+    ).first()
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    if user.id == current_admin.id and role != "admin":
+        raise HTTPException(
+            status_code=400,
+            detail="You cannot remove your own admin role."
+        )
+
+    user.role = role
+    db.commit()
+
+    return {
+        "message": "User role updated successfully",
+        "user_id": user.id,
+        "role": user.role
     }
 
 @app.get("/auth/me")
@@ -636,6 +1087,12 @@ def login(
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
+        )
+
+    if not existing_user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Your account has been deactivated. Contact administrator."
         )
 
     token = create_access_token(existing_user.id, db)
@@ -1678,6 +2135,125 @@ def delete_document(
 
 
 
+@app.delete("/admin/documents/{document_id}")
+def admin_delete_document(
+    document_id: int,
+    current_admin=Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    document = db.query(models.Document).filter(
+        models.Document.id == document_id
+    ).first()
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found."
+        )
+
+    file_path = document.file_path
+
+    try:
+        # Get all comments belonging to this document
+        comment_ids = [
+            comment.id
+            for comment in db.query(models.Comment.id).filter(
+                models.Comment.document_id == document_id
+            ).all()
+        ]
+
+        # Preserve report history and mark related reports resolved
+        db.query(models.Report).filter(
+            models.Report.target_type == "document",
+            models.Report.target_id == document_id
+        ).update(
+            {"status": "resolved"},
+            synchronize_session=False
+        )
+
+        if comment_ids:
+            db.query(models.Report).filter(
+                models.Report.target_type == "comment",
+                models.Report.target_id.in_(comment_ids)
+            ).update(
+                {"status": "resolved"},
+                synchronize_session=False
+            )
+
+        # Delete related records
+        db.query(models.Rating).filter(
+            models.Rating.document_id == document_id
+        ).delete(synchronize_session=False)
+
+        db.query(models.Comment).filter(
+            models.Comment.document_id == document_id
+        ).delete(synchronize_session=False)
+
+        db.query(models.SavedDocument).filter(
+            models.SavedDocument.document_id == document_id
+        ).delete(synchronize_session=False)
+
+        db.delete(document)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not moderate document."
+        )
+
+    if os.path.exists(file_path):
+        try:
+            os.remove(file_path)
+        except OSError:
+            print(f"Could not remove uploaded file: {file_path}")
+
+    return {
+        "message": "Document removed successfully by admin."
+    }
+
+@app.delete("/admin/comments/{comment_id}")
+def admin_delete_comment(
+    comment_id: int,
+    current_admin=Depends(get_current_admin),
+    db: Session = Depends(get_db)
+):
+    comment = db.query(models.Comment).filter(
+        models.Comment.id == comment_id
+    ).first()
+
+    if comment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Comment not found."
+        )
+
+    try:
+        # Preserve report history
+        db.query(models.Report).filter(
+            models.Report.target_type == "comment",
+            models.Report.target_id == comment_id,
+            models.Report.status.in_(["pending", "reviewed"])
+        ).update(
+            {"status": "resolved"},
+            synchronize_session=False
+        )
+
+        db.delete(comment)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not moderate comment."
+        )
+
+    return {
+        "message": "Comment removed successfully by admin."
+    }
+
 # Download document
 @app.get("/documents/{document_id}/download")
 def download_document(
@@ -1840,6 +2416,35 @@ def create_comment(
         "user_id": current_user.id,
         "name": current_user.name
     }
+
+@app.delete("/documents/{document_id}/comments/{comment_id}")
+def delete_comment(
+    document_id: int,
+    comment_id: int,
+    current_user=Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    comment = db.query(models.Comment).filter(
+        models.Comment.id == comment_id,
+        models.Comment.document_id == document_id
+    ).first()
+
+    if comment is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Comment not found."
+        )
+
+    if comment.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot delete this comment."
+        )
+
+    db.delete(comment)
+    db.commit()
+
+    return {"message": "Comment deleted successfully."}
 
 
 

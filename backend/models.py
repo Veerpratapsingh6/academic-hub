@@ -23,6 +23,8 @@ class User(Base):
 
     role = Column(String, default="student", nullable=False)
 
+    is_active = Column(Boolean, default=True, nullable=False)
+
 
 class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
@@ -305,6 +307,47 @@ class Comment(Base):
     text = Column(String, nullable=False)
     user_id = Column(Integer, nullable=False)
     document_id = Column(Integer, nullable=False)
+
+
+class Report(Base):
+    __tablename__ = "reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    reporter_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True
+    )
+
+    target_type = Column(String, nullable=False)
+    target_id = Column(Integer, nullable=False, index=True)
+
+    reason = Column(String, nullable=False)
+    description = Column(Text, nullable=True)
+
+    status = Column(
+        String,
+        default="pending",
+        nullable=False,
+        index=True
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "reporter_id",
+            "target_type",
+            "target_id",
+            name="unique_user_target_report"
+        ),
+    )
 
 
 

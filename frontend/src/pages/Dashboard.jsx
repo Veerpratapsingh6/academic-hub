@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom"
 import UploadModal from "../components/UploadModal"
-import { useEffect,useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import api from "../api"
 
 function Dashboard() {
@@ -14,6 +14,13 @@ function Dashboard() {
   const [trending, setTrending] = useState([])
   const [myUploads, setMyUploads] = useState([])
   const [activities, setActivities] = useState([])
+  const uploadSectionRef = useRef(null)
+  const scrollToUpload = () => {
+    uploadSectionRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    })
+  }
 
   useEffect(() => {
   api.get("/profile")
@@ -80,6 +87,27 @@ useEffect(() => {
         <p className="mt-2 max-w-2xl text-sm leading-6 text-gray-500 sm:text-base">
           Here's an overview of your academic activity.
         </p>
+
+        <button
+          type="button"
+          onClick={scrollToUpload}
+          className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-md shadow-blue-200 transition-all duration-300 hover:-translate-y-0.5 hover:bg-blue-700 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-400 focus:ring-offset-2 cursor-pointer"
+        >
+          <svg
+            className="h-5 w-5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2"
+              d="M12 16V4m0 0L7 9m5-5 5 5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
+            />
+          </svg>
+          Upload Document
+        </button>
       
       </div>
 
@@ -505,7 +533,10 @@ useEffect(() => {
 
 
       {/* Upload Document */}
-      <div className="mt-6 min-w-0 sm:mt-8">
+      <div
+        ref={uploadSectionRef}
+        className="mt-6 min-w-0 scroll-mt-6 sm:mt-8"
+      >
         <UploadModal />
       </div>
 

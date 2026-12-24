@@ -1,5 +1,5 @@
 
-function Comment({ name, text }) {
+function Comment({ name, text, canDelete = false, onDelete }) {
   const initial = name?.trim()?.charAt(0)?.toUpperCase() || "S"
 
   return (
@@ -48,6 +48,34 @@ function Comment({ name, text }) {
           {text}
         </p>
       </div>
+      {canDelete && (
+        <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={onDelete}
+            className="group/delete inline-flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-600 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-red-200 hover:bg-red-600 hover:text-white hover:shadow-md hover:shadow-red-100 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 6h18" />
+              <path d="M8 6V4h8v2" />
+              <path d="M19 6l-1 14H6L5 6" />
+              <path d="M10 11v5" />
+              <path d="M14 11v5" />
+            </svg>
+            Delete Comment
+          </button>
+        </div>
+      )}
 
     </div>
   )

@@ -98,7 +98,14 @@ function DocumentDetails() {
   const location = useLocation()
   const [document, setDocument] = useState(null)
   const [currentUserId, setCurrentUserId] = useState(null)
+  const [currentUserRole, setCurrentUserRole] = useState("student")
   const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [showDeleteCommentModal, setShowDeleteCommentModal] = useState(false)
+  const [selectedCommentId, setSelectedCommentId] = useState(null)
+  const [showReportModal, setShowReportModal] = useState(false)
+  const [reportTarget, setReportTarget] = useState(null)
+  const [reportReason, setReportReason] = useState("")
+  const [reportDescription, setReportDescription] = useState("")
   const [actionLoading, setActionLoading] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [editForm, setEditForm] = useState({
@@ -485,6 +492,7 @@ useEffect(() => {
     try {
       const response = await api.get("/profile")
       setCurrentUserId(response.data.user.id)
+      setCurrentUserRole(response.data.user.role)
     } catch (error) {
       console.error("Failed to fetch current user:", error)
     }
@@ -785,6 +793,77 @@ setActionMessage("Document downloaded successfully.")
     }
   }
 
+  const handleDeleteComment = (commentId) => {
+  setSelectedCommentId(commentId)
+  setShowDeleteCommentModal(true)
+}
+
+const handleOpenReportModal = (targetType, targetId) => {
+  setReportTarget({
+    target_type: targetType,
+    target_id: targetId
+  })
+
+  setReportReason("")
+  setReportDescription("")
+  setShowReportModal(true)
+}
+
+const handleSubmitReport = async () => {
+  if (!reportTarget || !reportReason) return
+
+  setActionLoading(true)
+
+  try {
+    await api.post("/reports", {
+      target_type: reportTarget.target_type,
+      target_id: reportTarget.target_id,
+      reason: reportReason,
+      description: reportDescription.trim() || null
+    })
+
+    setShowReportModal(false)
+    setReportTarget(null)
+    setReportReason("")
+    setReportDescription("")
+
+    setActionMessageType("success")
+    setActionMessage("Report submitted successfully.")
+  } catch (error) {
+    setActionMessageType("error")
+    setActionMessage(
+      error.response?.data?.detail || "Failed to submit report."
+    )
+  } finally {
+    setActionLoading(false)
+  }
+}
+
+const confirmDeleteComment = async () => {
+  try {
+    await api.delete(
+      `/documents/${id}/comments/${selectedCommentId}`
+    )
+
+    setComments((previousComments) =>
+      previousComments.filter(
+        (item) => item.id !== selectedCommentId
+      )
+    )
+
+    setActionMessageType("success")
+    setActionMessage("Comment deleted successfully.")
+  } catch (error) {
+    setActionMessageType("error")
+    setActionMessage(
+      error.response?.data?.detail || "Failed to delete comment."
+    )
+  } finally {
+    setShowDeleteCommentModal(false)
+    setSelectedCommentId(null)
+  }
+}
+
   
 const handleSave = async () => {
   try {
@@ -888,6 +967,30 @@ const handleSave = async () => {
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
         <path d="m7 10 5 5 5-5" />
         <path d="M12 15V3" />
+      </svg>
+    </button>
+
+    {/* Report Document */}
+    <button
+      type="button"
+      onClick={() => handleOpenReportModal("document", document.id)}
+      title="Report document"
+      aria-label="Report document"
+      className="flex h-11 w-11 items-center justify-center rounded-xl border border-amber-100 bg-amber-50 text-amber-600 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-200 hover:bg-amber-100 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-amber-200"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        className="h-5 w-5"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+        <path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
       </svg>
     </button>
 
@@ -1882,12 +1985,34 @@ const handleSave = async () => {
 
   {comments.length > 0 ? (
     <div className="space-y-4">
-      {comments.map((item, index) => (
-        <Comment
-          key={index}
-          name={item.name}
-          text={item.text}
-        />
+      {comments.map((item) => (
+        <div
+          key={item.id}
+          className="relative"
+        >
+          <Comment
+            name={item.name}
+            text={item.text}
+            canDelete={
+              item.user_id === currentUserId ||
+              currentUserRole === "admin"
+            }
+            onDelete={() => handleDeleteComment(item.id)}
+          />
+      
+          <div className="mt-2 flex justify-end">
+            <button
+              type="button"
+              onClick={() =>
+                handleOpenReportModal("comment", item.id)
+              }
+              className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-amber-600 transition hover:bg-amber-50 hover:text-amber-700"
+            >
+              <span aria-hidden="true">⚑</span>
+              Report Comment
+            </button>
+          </div>
+        </div>
       ))}
     </div>
   ) : (
@@ -1907,6 +2032,177 @@ const handleSave = async () => {
   )}
 
 </div>
+{/* Delete Comment Confirmation Modal */}
+{showDeleteCommentModal && (
+  <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 px-4 backdrop-blur-sm">
+
+    <div className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl">
+
+      <div className="p-6 text-center">
+
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-red-600">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-red-600">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-7 w-7"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 6h18" />
+              <path d="M8 6V4h8v2" />
+              <path d="M19 6l-1 14H6L5 6" />
+              <path d="M10 11v5" />
+              <path d="M14 11v5" />
+            </svg>
+          </div>
+        </div>
+
+        <h2 className="mt-4 text-xl font-bold text-gray-900">
+          Delete Comment?
+        </h2>
+
+        <p className="mt-2 text-sm leading-6 text-gray-500">
+          Are you sure you want to delete this comment?
+          This action cannot be undone.
+        </p>
+
+      </div>
+
+      <div className="flex gap-3 border-t border-gray-100 bg-gray-50 px-6 py-4">
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowDeleteCommentModal(false)
+            setSelectedCommentId(null)
+          }}
+          className="flex-1 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-100"
+        >
+          Cancel
+        </button>
+
+        <button
+          type="button"
+          onClick={confirmDeleteComment}
+          className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 hover:shadow-md"
+        >
+          Delete Comment
+        </button>
+
+      </div>
+
+    </div>
+  </div>
+)}
+
+{/* Report Content Modal */}
+{showReportModal && (
+  <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/50 px-4 backdrop-blur-sm">
+
+    <div className="w-full max-w-md overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-2xl">
+
+      <div className="p-6">
+
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="h-7 w-7"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 9v4" />
+            <path d="M12 17h.01" />
+            <path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+          </svg>
+        </div>
+
+        <h2 className="mt-4 text-center text-xl font-bold text-gray-900">
+          Report {reportTarget?.target_type === "document" ? "Document" : "Comment"}
+        </h2>
+
+        <p className="mt-2 text-center text-sm leading-6 text-gray-500">
+          Help us maintain a safe and useful academic community.
+          Select a reason for your report.
+        </p>
+
+        <div className="mt-5">
+          <label className="mb-2 block text-sm font-semibold text-gray-700">
+            Reason for reporting
+          </label>
+
+          <select
+            value={reportReason}
+            onChange={(e) => setReportReason(e.target.value)}
+            className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700 outline-none transition focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+          >
+            <option value="">Select a reason</option>
+            <option value="Inappropriate content">Inappropriate content</option>
+            <option value="Spam">Spam</option>
+            <option value="Copyright violation">Copyright violation</option>
+            <option value="Misleading information">Misleading information</option>
+            <option value="Offensive language">Offensive language</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+
+        <div className="mt-4">
+          <label className="mb-2 block text-sm font-semibold text-gray-700">
+            Additional details (Optional)
+          </label>
+
+          <textarea
+            value={reportDescription}
+            onChange={(e) => setReportDescription(e.target.value)}
+            maxLength={1000}
+            rows={3}
+            placeholder="Provide additional information..."
+            className="w-full resize-none rounded-xl border border-gray-200 px-4 py-3 text-sm text-gray-700 outline-none transition placeholder:text-gray-400 focus:border-amber-400 focus:ring-2 focus:ring-amber-100"
+          />
+
+          <p className="mt-1 text-right text-xs text-gray-400">
+            {reportDescription.length}/1000
+          </p>
+        </div>
+
+      </div>
+
+      <div className="flex gap-3 border-t border-gray-100 bg-gray-50 px-6 py-4">
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowReportModal(false)
+            setReportTarget(null)
+          }}
+          disabled={actionLoading}
+          className="flex-1 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-100 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+
+        <button
+          type="button"
+          onClick={handleSubmitReport}
+          disabled={!reportReason || actionLoading}
+          className="flex-1 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {actionLoading ? "Submitting..." : "Submit Report"}
+        </button>
+
+      </div>
+
+    </div>
+  </div>
+)}
+
     </div>
   )
 }
