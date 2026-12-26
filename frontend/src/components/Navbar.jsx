@@ -4,13 +4,40 @@ import api from "../api"
 import { Link, useNavigate } from "react-router-dom"
 import { useAuth } from "../context/AuthContext"
 
+function ProfileIcon() {
+  return (
+    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-md shadow-blue-200 transition group-hover:scale-105">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        strokeWidth={2}
+        stroke="currentColor"
+        className="h-5 w-5"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M15.75 6.75a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.5 20.25a7.5 7.5 0 0 1 15 0"
+        />
+      </svg>
+    </div>
+  )
+}
+
 function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false)
-  const [unreadCount, setUnreadCount] = useState(0)
-  const [notifications, setNotifications] = useState([])
+  const [unreadCount, setUnreadCount] = useState(null)
+  const [notifications, setNotifications] = useState(null)
   const [showNotifications, setShowNotifications] = useState(false)
   const navigate = useNavigate()
   const { isLoggedIn, user, logout } = useAuth()
+
+  const profileLinkClass =
+  "group flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-1.5 pr-4 transition-all duration-200 hover:border-blue-300 hover:bg-blue-50"
+
+  const visibleUnreadCount = isLoggedIn ? (unreadCount ?? 0) : 0
+  const visibleNotifications = isLoggedIn ? (notifications ?? []) : []
 
   const handleLogout = () => {
     logout()
@@ -20,8 +47,6 @@ function Navbar() {
 
   useEffect(() => {
   if (!isLoggedIn) {
-    setUnreadCount(0)
-    setNotifications([])
     return
   }
 
@@ -66,27 +91,6 @@ const handleNotificationClick = async (notification) => {
   }
 }
 
-  const profileLinkClass =
-    "group flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-1.5 pr-4 transition-all duration-200 hover:border-blue-300 hover:bg-blue-50"
-
-  const ProfileIcon = () => (
-    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-md shadow-blue-200 transition group-hover:scale-105">
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        fill="none"
-        viewBox="0 0 24 24"
-        strokeWidth={2}
-        stroke="currentColor"
-        className="h-5 w-5"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M15.75 6.75a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.5 20.25a7.5 7.5 0 0 1 15 0"
-        />
-      </svg>
-    </div>
-  )
 
   return (
     <nav className="fixed left-0 right-0 top-0 z-50 border-b border-slate-200 bg-white">
@@ -126,7 +130,7 @@ const handleNotificationClick = async (notification) => {
                     />
                   </svg>
             
-                  {unreadCount > 0 && (
+                  {visibleUnreadCount > 0 && (
                     <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
                       {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
@@ -139,17 +143,17 @@ const handleNotificationClick = async (notification) => {
                         Notifications
                       </h3>
                       <span className="text-xs text-slate-500">
-                        {unreadCount} unread
+                        {visibleUnreadCount} unread
                       </span>
                     </div>
                 
                     <div className="max-h-80 overflow-y-auto">
-                      {notifications.length === 0 ? (
+                      {visibleNotifications.length === 0 ? (
                         <p className="px-4 py-8 text-center text-sm text-slate-500">
                           No notifications yet
                         </p>
                       ) : (
-                        notifications.map((notification) => (
+                        visibleNotifications.map((notification) => (
                           <button
                             key={notification.id}
                             onClick={() => handleNotificationClick(notification)}
@@ -254,7 +258,7 @@ const handleNotificationClick = async (notification) => {
                 />
               </svg>
         
-              {unreadCount > 0 && (
+              {visibleUnreadCount > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-xs font-bold text-white">
                   {unreadCount > 9 ? "9+" : unreadCount}
                 </span>
@@ -302,17 +306,17 @@ const handleNotificationClick = async (notification) => {
                 Notifications
               </h3>
               <span className="text-xs text-slate-500">
-                {unreadCount} unread
+                {visibleUnreadCount} unread
               </span>
             </div>
         
             <div className="max-h-80 overflow-y-auto">
-              {notifications.length === 0 ? (
+              {visibleNotifications.length === 0 ? (
                 <p className="px-4 py-8 text-center text-sm text-slate-500">
                   No notifications yet
                 </p>
               ) : (
-                notifications.map((notification) => (
+                visibleNotifications.map((notification) => (
                   <button
                     key={notification.id}
                     onClick={() => handleNotificationClick(notification)}

@@ -97,13 +97,13 @@ return (
                   password: password
                 }
               )
-
-              login()
-
+              
+              await login()
+              
               console.log("Login successful")
-
+              
               navigate("/dashboard")
-
+              
             } catch (error) {
               setLoginError(
                 error.response?.data?.detail || "Invalid email or password."

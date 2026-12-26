@@ -1,16 +1,10 @@
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
-import { useState, useEffect, useRef, useCallback } from "react"
-import { Document as PdfDocument, Page, pdfjs } from "react-pdf"
-import { useInView } from "react-intersection-observer"
-import "react-pdf/dist/Page/AnnotationLayer.css"
-import "react-pdf/dist/Page/TextLayer.css"
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from "react"
+import { pdfjs } from "react-pdf"
+
 import api from "../api"
 import Comment from "../components/Comment"
 
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url
-).toString()
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 
@@ -18,78 +12,7 @@ import remarkMath from "remark-math"
 import rehypeKatex from "rehype-katex"
 import "katex/dist/katex.min.css"
 
-
-function ScrollablePdfPage({
-  pageNumber,
-  scale,
-  onPageVisible,
-  pdfViewerRef,
-}) {
-  const { ref, inView } = useInView({
-    rootMargin: "500px 0px",
-    triggerOnce: true,
-  })
-  
-const { ref: visibilityRef, inView: isPageVisible } = useInView({
-  root: null,
-  threshold: 0.5,
-})
-
-
-useEffect(() => {
-  if (!isPageVisible) return
-
-  const viewer = pdfViewerRef?.current
-  const pageElement = window.document.getElementById(
-    `pdf-page-${pageNumber}`
-  )
-
-  if (!viewer || !pageElement) return
-
-  const viewerRect = viewer.getBoundingClientRect()
-  const pageRect = pageElement.getBoundingClientRect()
-
-  const visibleTop = Math.max(pageRect.top, viewerRect.top)
-  const visibleBottom = Math.min(pageRect.bottom, viewerRect.bottom)
-  const visibleHeight = Math.max(0, visibleBottom - visibleTop)
-
-  if (visibleHeight > 0) {
-    onPageVisible(pageNumber)
-  }
-}, [isPageVisible, pageNumber, onPageVisible, pdfViewerRef])
-
-
- 
-  
-return (
-    <div
-  id={`pdf-page-${pageNumber}`}
-  ref={(node) => {
-    ref(node)
-    visibilityRef(node)
-  }}
-  className="mb-5 flex min-h-[200px] items-start justify-center scroll-mt-4"
->
-
-      {inView ? (
-        <Page
-          pageNumber={pageNumber}
-          scale={scale}
-          renderTextLayer={true}
-          renderAnnotationLayer={true}
-          className="w-fit shadow-md"
-        />
-      ) : (
-        <div className="flex min-h-[200px] w-full items-center justify-center text-sm text-gray-400">
-          Page {pageNumber}
-        </div>
-      )}
-    </div>
-  )
-}
-
-
-
+const PdfViewer = lazy(() => import("../components/PdfViewer"))
 
 function DocumentDetails() {
 
@@ -124,7 +47,6 @@ function DocumentDetails() {
   const pdfViewerRef = useRef(null)
   const [pageNumber, setPageNumber] = useState(1)
   const [targetPage, setTargetPage] = useState("1")
-  const [pendingCitationPage, setPendingCitationPage] = useState(null)
   const [scale, setScale] = useState(1)
   const [pdfSearch, setPdfSearch] = useState("")
   const [searchResults, setSearchResults] = useState([])
@@ -142,7 +64,7 @@ function DocumentDetails() {
   const [ratingLoading, setRatingLoading] = useState(false)
   // Ask the Document state
   const [aiQuestion, setAiQuestion] = useState("")
-  const [aiAnswer, setAiAnswer] = useState("")
+  const [, setAiAnswer] = useState("")
   const [aiLoading, setAiLoading] = useState(false)
   const [aiError, setAiError] = useState("")
   const [aiMessages, setAiMessages] = useState([])
@@ -190,36 +112,33 @@ const scrollToPdfPage = (targetPage) => {
 
   const viewerRect = viewer.getBoundingClientRect()
   const pageRect = pageElement.getBoundingClientRect()
-  const viewerStyle = window.getComputedStyle(viewer)
-  const viewerPaddingTop = parseFloat(viewerStyle.paddingTop) || 0
 
   const targetPosition =
     viewer.scrollTop +
     pageRect.top -
     viewerRect.top -
-    viewer.clientTop -
-    viewerPaddingTop
+    viewer.clientTop
 
   setPageNumber(targetPage)
   setTargetPage(String(targetPage))
 
   viewer.scrollTo({
     top: targetPosition,
-    behavior: "auto",
+    behavior: "smooth",
   })
 }
 
+const citationPage = location.state?.citationPage
+  ? Number(location.state.citationPage)
+  : null
+
 useEffect(() => {
-  if (!numPages || !pendingCitationPage) return
+  if (!numPages || !citationPage) return
 
-  if (pendingCitationPage < 1 || pendingCitationPage > numPages) {
-    setPendingCitationPage(null)
-    return
-  }
+  if (citationPage < 1 || citationPage > numPages) return
 
-  scrollToPdfPage(pendingCitationPage)
-  setPendingCitationPage(null)
-}, [numPages, pendingCitationPage])
+  scrollToPdfPage(citationPage)
+}, [numPages, citationPage])
 
 
   const goToNextPage = () => {
@@ -289,7 +208,7 @@ useEffect(() => {
       }
   
       setSearchResults(results)
-    } catch (error) {
+    } catch {
       setActionMessageType("error")
       setActionMessage("Could not search this PDF. Please try again.")
     } finally {
@@ -319,7 +238,7 @@ useEffect(() => {
     
     setActionMessageType("success")
     setActionMessage("Rating submitted successfully.")
-  } catch (error) {
+  } catch {
     setActionMessageType("error")
     setActionMessage("Failed to submit rating. Please try again.")
   } finally {
@@ -445,19 +364,6 @@ useEffect(() => {
 }, [id])
 
 useEffect(() => {
-  setNumPages(0)
-  setPageNumber(1)
-  setTargetPage("1")
-  setPreviewUrl(null)
-
-  const citationPage = location.state?.citationPage
-  setPendingCitationPage(
-    citationPage ? Number(citationPage) : null
-  )
-}, [id, location.state])
-
-
-useEffect(() => {
   const fetchDocument = async () => {
     try {
       const response = await api.get("/documents")
@@ -477,15 +383,6 @@ useEffect(() => {
   fetchDocument()
 }, [id])
 
-useEffect(() => {
-  if (document) {
-    setEditForm({
-      title: document.title || "",
-      subject: document.subject || "",
-      description: document.description || ""
-    })
-  }
-}, [document])
 
 useEffect(() => {
   const fetchCurrentUser = async () => {
@@ -503,7 +400,7 @@ useEffect(() => {
 
 useEffect(() => {
   if (!document || document.file_extension?.toLowerCase() !== ".pdf") {
-    setPreviewUrl(null)
+    queueMicrotask(() => setPreviewUrl(null))
     return
   }
 
@@ -999,7 +896,17 @@ const handleSave = async () => {
         {/* Edit */}
         <button
           type="button"
-          onClick={() => setIsEditing(!isEditing)}
+          onClick={() => {
+            if (!isEditing && document) {
+              setEditForm({
+                title: document.title || "",
+                subject: document.subject || "",
+                description: document.description || ""
+              })
+            }
+          
+            setIsEditing(!isEditing)
+          }}
           title="Edit document"
           aria-label="Edit document"
           className="flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-600 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-100 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-200"
@@ -1487,50 +1394,30 @@ const handleSave = async () => {
 </div>
 
         {/* PDF Page */}
-        <div
-          ref={pdfViewerRef}
-          className="h-[75vh] min-h-[400px] max-h-[800px] overflow-auto overscroll-contain bg-gray-100 p-3 sm:p-5"
+        <Suspense
+          fallback={
+            <p className="p-6 text-center text-gray-500">
+              Loading PDF viewer...
+            </p>
+          }
         >
-
-          <PdfDocument
-            file={previewUrl}
-            onLoadSuccess={handlePdfLoadSuccess}
-            onLoadError={(error) => {
-              console.error("PDF.js failed to load:", error)
-            }}
-            loading={
-              <p className="p-6 text-center text-gray-500">
-                Loading PDF...
-              </p>
-            }
-            error={
-              <p className="p-6 text-center text-red-600">
-                Failed to display this PDF.
-              </p>
-            }
-          >
-            
-         {Array.from({ length: numPages }, (_, index) => (
-           <ScrollablePdfPage
-              key={index + 1}
-              pageNumber={index + 1}
-              scale={scale}
-              onPageVisible={handlePageVisible}
-              pdfViewerRef={pdfViewerRef}
-            />
-         ))}
-
-          </PdfDocument>
+          <PdfViewer
+            previewUrl={previewUrl}
+            handlePdfLoadSuccess={handlePdfLoadSuccess}
+            numPages={numPages}
+            scale={scale}
+            handlePageVisible={handlePageVisible}
+            pdfViewerRef={pdfViewerRef}
+          />
+        </Suspense>
         </div>
-      </div>
-    ) : (
-      <p className="text-sm text-gray-500">
-        Loading PDF preview...
-      </p>
-    )}
-  </div>
-)}
-
+        ) : (
+          <p className="text-sm text-gray-500">
+            Loading PDF preview...
+          </p>
+        )}
+        </div>
+        )}
 
 
 {/* Save Document */}

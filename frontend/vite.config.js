@@ -12,11 +12,39 @@ export default defineConfig({
         "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob:; " +
         "font-src 'self' data:; " +
-        "connect-src 'self' blob: http://localhost:8000 http://localhost:5173 ws://localhost:5173; " +
+        "connect-src 'self' blob: ws://localhost:5173; " +
         "object-src 'none'; " +
         "base-uri 'self'; " +
         "frame-ancestors 'none'; " +
         "form-action 'self';",
     },
+    proxy: {
+    '/api': {
+      target: 'http://127.0.0.1:3001',
+      changeOrigin: true,
+    },
   },
+  },
+  build: {
+  rolldownOptions: {
+    output: {
+      codeSplitting: {
+        groups: [
+          {
+            name: "react-vendor",
+            test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+          },
+          {
+            name: "pdf-vendor",
+            test: /[\\/]node_modules[\\/](react-pdf|pdfjs-dist)[\\/]/,
+          },
+          {
+            name: "markdown-vendor",
+            test: /[\\/]node_modules[\\/](react-markdown|remark-[^/]+|rehype-[^/]+|katex)[\\/]/,
+          },
+        ],
+      },
+    },
+  },
+},
 })

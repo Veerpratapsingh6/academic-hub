@@ -5,7 +5,6 @@ import api from "../api"
 
 function SavedDocuments() {
   const [documents, setDocuments] = useState([])
-  const [loading, setLoading] = useState(true)
   const [confirmDocumentId, setConfirmDocumentId] = useState(null)
   const [actionLoading, setActionLoading] = useState(false)
   const [actionMessage, setActionMessage] = useState("")
@@ -18,9 +17,7 @@ function SavedDocuments() {
         setDocuments(response.data.documents || [])
       } catch (error) {
         console.error("Failed to fetch saved documents:", error)
-      } finally {
-        setLoading(false)
-      }
+      } 
     }
 
     fetchSavedDocuments()

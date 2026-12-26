@@ -38,9 +38,6 @@ function UploadModal() {
 
   // Load semesters when department changes
   useEffect(() => {
-    setSemesterId("")
-    setSemesters([])
-
     if (!departmentId) return
 
     const fetchSemesters = async () => {
@@ -207,6 +204,8 @@ function UploadModal() {
             value={departmentId}
             onChange={(e) => {
               setError("")
+              setSemesterId("")
+              setSemesters([])
               setDepartmentId(e.target.value)
             }}
             className={selectClass}

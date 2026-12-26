@@ -27,7 +27,7 @@ function AdminDashboard() {
       try {
         const response = await api.get("/admin/analytics")
         setAnalytics(response.data)
-      } catch (error) {
+      } catch {
         setError("Failed to load analytics.")
       } finally {
         setLoading(false)

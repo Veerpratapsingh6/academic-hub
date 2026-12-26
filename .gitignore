@@ -16,3 +16,6 @@ frontend/dist/
 
 # Uploaded documents
 backend/uploads/
+
+# BFF
+bff/node_modules/

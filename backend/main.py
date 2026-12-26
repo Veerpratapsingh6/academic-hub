@@ -18,6 +18,7 @@ import io
 import zipfile
 import uuid
 import os
+import re
 import mimetypes
 import jwt
 from datetime import datetime, timedelta, timezone
@@ -52,6 +53,8 @@ UPLOAD_DIR = "uploads"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+if not JWT_SECRET_KEY:
+    raise RuntimeError("JWT_SECRET_KEY environment variable is not set")
 JWT_ALGORITHM = "HS256"
 
 app = FastAPI()
@@ -65,7 +68,6 @@ async def csrf_protection(request: Request, call_next):
 
         allowed_origins = {
             "http://localhost:5173",
-            "http://localhost:8000"
         }
 
         if origin not in allowed_origins:
@@ -383,7 +385,30 @@ def create_access_token(user_id: int, db: Session):
 
     return token
 
+def record_login_attempt(email: str, db: Session, successful: bool):
+    if successful:
+        db.query(models.LoginAttempt).filter(
+            models.LoginAttempt.email == email,
+            models.LoginAttempt.successful == False
+        ).delete(synchronize_session=False)
 
+    attempt = models.LoginAttempt(
+        email=email,
+        successful=successful
+    )
+
+    db.add(attempt)
+    db.commit()
+
+
+def get_recent_failed_attempts(email: str, db: Session):
+    cutoff_time = datetime.now(timezone.utc) - timedelta(minutes=15)
+
+    return db.query(models.LoginAttempt).filter(
+        models.LoginAttempt.email == email,
+        models.LoginAttempt.successful == False,
+        models.LoginAttempt.attempted_at >= cutoff_time
+    ).count()
 
 def verify_access_token(token: str, db: Session):
 
@@ -485,7 +510,6 @@ def validate_csrf(request: Request):
 
     allowed_origins = {
         "http://localhost:5173",
-        "http://localhost:8000"
     }
 
     if origin not in allowed_origins:
@@ -1068,11 +1092,23 @@ def login(
     db: Session = Depends(get_db)
 ):
 
+    failed_attempts = get_recent_failed_attempts(
+        user.email.lower(),
+        db
+    )
+    
+    if failed_attempts >= 5:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed login attempts. Please try again after 15 minutes."
+        )
+
     existing_user = db.query(models.User).filter(
         models.User.email == user.email
     ).first()
 
     if not existing_user:
+        record_login_attempt(user.email.lower(), db, False)
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
@@ -1084,6 +1120,7 @@ def login(
     )
 
     if not password_valid:
+        record_login_attempt(user.email.lower(), db, False)
         raise HTTPException(
             status_code=401,
             detail="Invalid email or password"
@@ -1095,6 +1132,7 @@ def login(
             detail="Your account has been deactivated. Contact administrator."
         )
 
+    record_login_attempt(user.email.lower(), db, True)
     token = create_access_token(existing_user.id, db)
     refresh_token, family_id = create_and_store_refresh_token(
         existing_user.id,
@@ -1189,6 +1227,15 @@ def refresh_access_token(
 
     user_id = stored_token.user_id
     family_id = stored_token.family_id
+    user = db.query(models.User).filter(
+        models.User.id == user_id
+    ).first()
+    
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail="Account is inactive or unavailable"
+        )
 
     stored_token.revoked_at = datetime.now(timezone.utc)
     db.commit()
@@ -1509,11 +1556,23 @@ def submit_document_rating(
 def is_valid_docx(content: bytes) -> bool:
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as docx:
-            files = docx.namelist()
+            files = docx.infolist()
+
+            total_uncompressed_size = sum(
+                file.file_size for file in files
+            )
+
+            if total_uncompressed_size > 200 * 1024 * 1024:
+                return False
+
+            if any(file.file_size > 50 * 1024 * 1024 for file in files):
+                return False
+
+            filenames = {file.filename for file in files}
 
             return (
-                "[Content_Types].xml" in files
-                and "word/document.xml" in files
+                "[Content_Types].xml" in filenames
+                and "word/document.xml" in filenames
             )
 
     except (zipfile.BadZipFile, OSError):
@@ -1628,7 +1687,7 @@ def upload_document(
             )
 
         safe_filename = (
-            f"{datetime.now(timezone.utc).timestamp()}_"
+            f"{uuid.uuid4().hex}_"
             f"{os.path.basename(file.filename)}"
         )
 
@@ -2086,18 +2145,6 @@ def delete_document(
 
 
     try:
-        db.query(models.Rating).filter(
-            models.Rating.document_id == document_id
-        ).delete(synchronize_session=False)
-
-        db.query(models.Comment).filter(
-            models.Comment.document_id == document_id
-        ).delete(synchronize_session=False)
-
-        db.query(models.SavedDocument).filter(
-            models.SavedDocument.document_id == document_id
-        ).delete(synchronize_session=False)
-
         db.delete(document)
         db.flush()
         
@@ -2152,6 +2199,7 @@ def admin_delete_document(
         )
 
     file_path = document.file_path
+    subject_id = document.subject_id
 
     try:
         # Get all comments belonging to this document
@@ -2180,20 +2228,22 @@ def admin_delete_document(
                 synchronize_session=False
             )
 
-        # Delete related records
-        db.query(models.Rating).filter(
-            models.Rating.document_id == document_id
-        ).delete(synchronize_session=False)
-
-        db.query(models.Comment).filter(
-            models.Comment.document_id == document_id
-        ).delete(synchronize_session=False)
-
-        db.query(models.SavedDocument).filter(
-            models.SavedDocument.document_id == document_id
-        ).delete(synchronize_session=False)
-
         db.delete(document)
+        db.flush()
+        
+        if subject_id is not None:
+            remaining_document = db.query(models.Document).filter(
+                models.Document.subject_id == subject_id
+            ).first()
+        
+            if remaining_document is None:
+                subject_record = db.query(models.Subject).filter(
+                    models.Subject.id == subject_id
+                ).first()
+        
+                if subject_record:
+                    db.delete(subject_record)
+        
         db.commit()
 
     except Exception:
@@ -2264,7 +2314,6 @@ def download_document(
     document = db.query(models.Document).filter(
         models.Document.id == document_id
     ).first()
-    print("DOWNLOAD FUNCTION HIT")
     if document is None:
         raise HTTPException(
             status_code=404,
@@ -2288,14 +2337,12 @@ def download_document(
     
     db.add(activity)
 
-    print("Downloads before commit:", document.downloads)
     db.commit()
     db.refresh(document)
 
-    print("Downloads after commit:", document.downloads)
     return FileResponse(
         path=document.file_path,
-        filename=f"{document.title}{file_extension}",
+        filename=f"{re.sub(r'[^a-zA-Z0-9._ -]', '', document.title)}{file_extension}",
         media_type="application/octet-stream"
     )
 

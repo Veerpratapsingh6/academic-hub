@@ -20,39 +20,39 @@ function Documents() {
     const [subject, setSubject] = useState("")
     const [sortBy, setSortBy] = useState("default")
     const [minRating, setMinRating] = useState("0")
-   const resetFilters = () => {
-  setSearch("")
-  setSubject("")
-  setSortBy("default")
-  setMinRating("0")
-}
+    const resetFilters = () => {
+      setSearch("")
+      setSubject("")
+      setSortBy("default")
+      setMinRating("0")
+    }
 
     const [documents, setDocuments] = useState([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState("")
-    const [successMessage, setSuccessMessage] = useState("")
+    const [successMessage, setSuccessMessage] = useState(
+      location.state?.successMessage || ""
+    )
     
-    const fetchDocuments = () => {
-  api.get("/documents")
-    .then((response) => {
-      setDocuments(response.data.documents)
-      setError("")
-    })
-    .catch((error) => {
-      setError(
-        error.response?.data?.detail ||
-        "Failed to load documents."
-      )
-    })
-    .finally(() => {
-      setLoading(false)
-    })
+   const fetchDocuments = async () => {
+  setLoading(true)
+
+  try {
+    const response = await api.get("/documents")
+    setDocuments(response.data.documents)
+    setError("")
+  } catch (error) {
+    setError(
+      error.response?.data?.detail ||
+      "Failed to load documents."
+    )
+  } finally {
+    setLoading(false)
+  }
 }
 
 useEffect(() => {
   if (!location.state?.successMessage) return
-
-  setSuccessMessage(location.state.successMessage)
 
   const timer = setTimeout(() => {
     setSuccessMessage("")
@@ -62,7 +62,11 @@ useEffect(() => {
 }, [location.state])
 
 useEffect(() => {
-  fetchDocuments()
+  const timer = setTimeout(() => {
+    fetchDocuments()
+  }, 0)
+
+  return () => clearTimeout(timer)
 }, [])
 
 useEffect(() => {
@@ -72,7 +76,7 @@ useEffect(() => {
     try {
       const response = await api.get("/departments")
       setDepartments(response.data.departments)
-    } catch (error) {
+    } catch {
       setError("Failed to load departments.")
     } finally {
       setHierarchyLoading(false)
@@ -93,7 +97,7 @@ useEffect(() => {
         `/departments/${selectedDepartment.id}/semesters`
       )
       setSemesters(response.data.semesters)
-    } catch (error) {
+    } catch {
       setError("Failed to load semesters.")
     } finally {
       setHierarchyLoading(false)
@@ -116,7 +120,7 @@ useEffect(() => {
       )
       setAvailableSubjects(response.data.subjects)
       console.log("Subjects:", response.data.subjects)
-    } catch (error) {
+    } catch {
       setError("Failed to load subjects.")
     } finally {
       setHierarchyLoading(false)
