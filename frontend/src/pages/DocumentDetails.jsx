@@ -1518,7 +1518,7 @@ const handleSave = async () => {
     )}
   </div>
   {/* Chat messages */}
-  <div className="space-y-4 p-4 sm:p-6">
+  <div className="h-[400px] space-y-4 overflow-y-auto overscroll-contain p-4 sm:h-[480px] sm:p-6">
     {aiMessages.length === 0 && !aiLoading && (
       <div className="rounded-xl border border-dashed border-indigo-200 bg-white p-6 text-center">
         <p className="font-medium text-gray-800">

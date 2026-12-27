@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class UserCreate(BaseModel):
@@ -133,3 +133,25 @@ class RatingCreate(BaseModel):
 
         return value
 
+class ReportCreate(BaseModel):
+    target_type: str = Field(
+        pattern="^(document|comment)$"
+    )
+
+    target_id: int = Field(gt=0)
+
+    reason: str = Field(
+        min_length=3,
+        max_length=100
+    )
+
+    description: str | None = Field(
+        default=None,
+        max_length=1000
+    )
+
+
+class ReportStatusUpdate(BaseModel):
+    status: str = Field(
+        pattern="^(reviewed|resolved|rejected)$"
+    )

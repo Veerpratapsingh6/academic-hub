@@ -42,6 +42,7 @@ export function AuthProvider({ children }) {
     authRequestId.current++
     setIsLoggedIn(false)
     setUser(null)
+    setIsLoading(false)
   }
 
   window.addEventListener("auth-unauthorized", handleUnauthorized)
