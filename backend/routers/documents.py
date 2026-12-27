@@ -16,7 +16,7 @@ from fastapi import (
     Form,
     BackgroundTasks,
 )
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from pydantic import BaseModel, Field
@@ -25,6 +25,8 @@ import models
 from database import get_db
 from security import get_current_user
 from schemas import DocumentUpdate, RatingCreate
+
+from services.storage_service import upload_bytes, download_file, delete_file, is_cloud_file
 
 from services.document_processing import (
     process_document_background,
@@ -258,15 +260,7 @@ def upload_document(
                 detail="File content does not match the selected file type."
             )
 
-        safe_filename = (
-            f"{uuid.uuid4().hex}_"
-            f"{os.path.basename(file.filename)}"
-        )
-
-        file_path = os.path.join(UPLOAD_DIR, safe_filename)
-
-        with open(file_path, "wb") as uploaded_file:
-            uploaded_file.write(file_content)
+        file_path = upload_bytes(file.filename, file_content)
         
         try:
             db.flush()
@@ -311,8 +305,11 @@ def upload_document(
         except Exception:
             db.rollback()
 
-            if os.path.exists(file_path):
-                os.remove(file_path)
+            if file_path.startswith("supabase://"):
+                try:
+                    delete_file(file_path)
+                except Exception as storage_error:
+                    print(f"Could not delete uploaded file: {storage_error}")
 
             raise HTTPException(
                 status_code=500,
@@ -741,11 +738,13 @@ def delete_document(
         )
 
 
-    if os.path.exists(file_path):
-        try:
+    try:
+        if is_cloud_file(file_path):
+            delete_file(file_path)
+        elif os.path.exists(file_path):
             os.remove(file_path)
-        except OSError:
-            print(f"Could not remove uploaded file: {file_path}")
+    except Exception as storage_error:
+        print(f"Could not remove uploaded file: {storage_error}")
 
     return {"message": "Document deleted successfully."}
 
@@ -764,11 +763,22 @@ def download_document(
             detail="Document not found."
         )
 
-    if not os.path.exists(document.file_path):
-        raise HTTPException(
-            status_code=404,
-            detail="File not found."
-        )
+    if is_cloud_file(document.file_path):
+        try:
+            file_content = download_file(document.file_path)
+        except Exception:
+            raise HTTPException(
+                status_code=404,
+                detail="File not found."
+            )
+    else:
+        if not os.path.exists(document.file_path):
+            raise HTTPException(
+                status_code=404,
+                detail="File not found."
+            )
+        with open(document.file_path, "rb") as uploaded_file:
+            file_content = uploaded_file.read()
 
     file_extension = os.path.splitext(document.file_path)[1]
 
@@ -784,10 +794,14 @@ def download_document(
     db.commit()
     db.refresh(document)
 
-    return FileResponse(
-        path=document.file_path,
-        filename=f"{re.sub(r'[^a-zA-Z0-9._ -]', '', document.title)}{file_extension}",
-        media_type="application/octet-stream"
+    return Response(
+        content=file_content,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{re.sub(r"[^a-zA-Z0-9._ -]", "", document.title)}{file_extension}"'
+            )
+        }
     )
 
 
@@ -808,11 +822,22 @@ def preview_document(
             detail="Document not found."
         )
 
-    if not os.path.exists(document.file_path):
-        raise HTTPException(
-            status_code=404,
-            detail="File not found."
-        )
+    if is_cloud_file(document.file_path):
+        try:
+            file_content = download_file(document.file_path)
+        except Exception:
+            raise HTTPException(
+                status_code=404,
+                detail="File not found."
+            )
+    else:
+        if not os.path.exists(document.file_path):
+            raise HTTPException(
+                status_code=404,
+                detail="File not found."
+            )
+        with open(document.file_path, "rb") as uploaded_file:
+            file_content = uploaded_file.read()
 
     file_extension = os.path.splitext(document.file_path)[1].lower()
 
@@ -822,8 +847,8 @@ def preview_document(
             detail="Preview is only available for PDF files."
         )
 
-    return FileResponse(
-        path=document.file_path,
+    return Response(
+        content=file_content,
         media_type="application/pdf",
         headers={
             "Content-Disposition": "inline"

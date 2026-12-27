@@ -8,6 +8,7 @@ from fastapi_mail import MessageType
 import secrets
 import hashlib
 from email_config import conf
+from services.storage_service import is_cloud_file, delete_file
 
 import os
 from datetime import datetime, timedelta, timezone
@@ -242,11 +243,13 @@ def admin_delete_document(
             detail="Could not moderate document."
         )
 
-    if os.path.exists(file_path):
-        try:
+    try:
+        if is_cloud_file(file_path):
+            delete_file(file_path)
+        elif os.path.exists(file_path):
             os.remove(file_path)
-        except OSError:
-            print(f"Could not remove uploaded file: {file_path}")
+    except Exception as storage_error:
+        print(f"Could not remove uploaded file: {storage_error}")
 
     return {
         "message": "Document removed successfully by admin."

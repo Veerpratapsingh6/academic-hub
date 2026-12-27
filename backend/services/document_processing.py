@@ -1,4 +1,5 @@
-
+import tempfile
+from services.storage_service import is_cloud_file, download_file
 import os
 from functools import lru_cache
 
@@ -13,8 +14,9 @@ from database import SessionLocal
 from gemini_service import get_embedding
 
 
-pytesseract.pytesseract.tesseract_cmd = (
-    r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+pytesseract.pytesseract.tesseract_cmd = os.getenv(
+    "TESSERACT_CMD",
+    "tesseract"
 )
 
 
@@ -112,14 +114,29 @@ def create_text_chunks(
 def process_document_background(document_id: int, file_path: str):
 
     db = SessionLocal()
+    temp_file_path = None
 
     try:
         if not file_path.lower().endswith(".pdf"):
             return
-
+        
+        if is_cloud_file(file_path):
+            file_bytes = download_file(file_path)
+        
+            with tempfile.NamedTemporaryFile(
+                suffix=".pdf",
+                delete=False
+            ) as temp_file:
+                temp_file.write(file_bytes)
+                temp_file_path = temp_file.name
+        
+            processing_path = temp_file_path
+        else:
+            processing_path = file_path
+        
         pdf_text = get_cached_pdf_text(
-            file_path,
-            os.path.getmtime(file_path)
+            processing_path,
+            os.path.getmtime(processing_path)
         )
 
         if not pdf_text:
@@ -169,6 +186,9 @@ def process_document_background(document_id: int, file_path: str):
 
     finally:
         db.close()
+    
+        if temp_file_path and os.path.exists(temp_file_path):
+            os.remove(temp_file_path)
 
 
 def semantic_search(

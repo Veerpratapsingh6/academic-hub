@@ -19,3 +19,5 @@ backend/uploads/
 
 # BFF
 bff/node_modules/
+
+academic_hub_backup.dump
