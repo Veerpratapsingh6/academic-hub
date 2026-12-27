@@ -1,9 +1,14 @@
+require("dotenv").config()
 
 const express = require("express")
 const helmet = require("helmet")
 const { createProxyMiddleware } = require("http-proxy-middleware")
 
 const app = express()
+
+const PORT = Number(process.env.PORT || 3001)
+const HOST = process.env.HOST || "127.0.0.1"
+const BACKEND_URL = process.env.BACKEND_URL || "http://127.0.0.1:8000"
 
 app.disable("x-powered-by")
 
@@ -16,7 +21,7 @@ app.get("/health", (req, res) => {
 app.use(
   "/api",
   createProxyMiddleware({
-    target: "http://127.0.0.1:8000",
+    target: BACKEND_URL,
     changeOrigin: true,
     pathRewrite: {
       "^/api": ""
@@ -35,6 +40,7 @@ app.use(
   })
 )
 
-app.listen(3001, "127.0.0.1", () => {
-  console.log("BFF running at http://127.0.0.1:3001")
+app.listen(PORT, HOST, () => {
+  console.log(`BFF running at http://${HOST}:${PORT}`)
+  console.log(`Backend target: ${BACKEND_URL}`)
 })

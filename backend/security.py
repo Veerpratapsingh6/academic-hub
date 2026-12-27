@@ -1,3 +1,4 @@
+import os
 import uuid
 import jwt
 import hmac
@@ -203,7 +204,12 @@ def validate_csrf(request: Request):
     origin = request.headers.get("origin")
 
     allowed_origins = {
-        "http://localhost:5173",
+        origin.strip()
+        for origin in os.getenv(
+            "FRONTEND_ORIGINS",
+            "http://localhost:5173"
+        ).split(",")
+        if origin.strip()
     }
 
     if origin not in allowed_origins:

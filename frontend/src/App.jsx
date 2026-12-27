@@ -2,26 +2,29 @@ import { BrowserRouter, Routes, Route } from "react-router-dom"
 
 import MainLayout from "./layouts/MainLayout"
 
-import Home from "./pages/Home"
-import Login from "./pages/Login"
-import ForgotPassword from "./pages/ForgotPassword"
-import ResetPassword from "./pages/ResetPassword"
-import Register from "./pages/Register"
-import Dashboard from "./pages/Dashboard"
-import Documents from "./pages/Documents"
-import DocumentDetails from "./pages/DocumentDetails"
-import Profile from "./pages/Profile"
+import { lazy, Suspense } from "react"
+
+const Home = lazy(() => import("./pages/Home"))
+const Login = lazy(() => import("./pages/Login"))
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"))
+const ResetPassword = lazy(() => import("./pages/ResetPassword"))
+const Register = lazy(() => import("./pages/Register"))
+const Dashboard = lazy(() => import("./pages/Dashboard"))
+const Documents = lazy(() => import("./pages/Documents"))
+const DocumentDetails = lazy(() => import("./pages/DocumentDetails"))
+const Profile = lazy(() => import("./pages/Profile"))
 import ProtectedRoute from "./components/ProtectedRoute"
 import { AuthProvider } from "./context/AuthContext"
-import SavedDocuments from "./pages/SavedDocuments"
-import AdminDashboard from "./pages/AdminDashboard"
+const SavedDocuments = lazy(() => import("./pages/SavedDocuments"))
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"))
 import AdminRoute from "./components/AdminRoute"
 
 function App() {
   return (
     <AuthProvider>
     <BrowserRouter>
-      <Routes>
+      <Suspense fallback={<div className="p-6 text-center">Loading...</div>}>
+       <Routes>
 
         
         {/* Main Application Layout */}
@@ -58,6 +61,7 @@ function App() {
         <Route path="/register" element={<Register />} />
 
       </Routes>
+    </Suspense>
     </BrowserRouter>
   </AuthProvider>
   )

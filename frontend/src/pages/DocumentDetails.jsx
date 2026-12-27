@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { lazy, Suspense, useState, useEffect, useRef, useCallback } from "react"
-import { pdfjs } from "react-pdf"
+
 
 import api from "../api"
 import Comment from "../components/Comment"
@@ -170,6 +170,7 @@ useEffect(() => {
   
     try {
       
+      const { pdfjs } = await import("react-pdf")
       const pdf = await pdfjs.getDocument({ url: previewUrl }).promise
       const results = []
       const maxResults = 200
