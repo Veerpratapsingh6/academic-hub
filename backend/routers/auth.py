@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 from datetime import datetime, timezone
 import jwt
+import os
 
 import models
 from database import get_db
@@ -129,7 +130,7 @@ def login(
         key="access_token",
         value=token,
         httponly=True,
-        secure=False,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax",
         max_age=1800,
         path="/"
@@ -139,7 +140,7 @@ def login(
         key="refresh_token",
         value=refresh_token,
         httponly=True,
-        secure=False,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax",
         max_age=604800,
         path="/"
@@ -164,7 +165,16 @@ def refresh_access_token(
 ):
     origin = request.headers.get("origin")
 
-    if origin != "http://localhost:5173":
+    allowed_origins = {
+        item.strip()
+        for item in os.getenv(
+            "FRONTEND_ORIGINS",
+            "http://localhost:5173"
+        ).split(",")
+        if item.strip()
+    }
+    
+    if origin not in allowed_origins:
         raise HTTPException(
             status_code=403,
             detail="Invalid request origin"
@@ -238,7 +248,7 @@ def refresh_access_token(
         key="access_token",
         value=new_access_token,
         httponly=True,
-        secure=False,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax",
         max_age=1800,
         path="/"
@@ -248,7 +258,7 @@ def refresh_access_token(
         key="refresh_token",
         value=new_refresh_token,
         httponly=True,
-        secure=False,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax",
         max_age=604800,
         path="/"
@@ -313,7 +323,7 @@ def logout(
         key="access_token",
         path="/",
         httponly=True,
-        secure=False,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax"
     )
 
@@ -321,14 +331,14 @@ def logout(
         key="refresh_token",
         path="/",
         httponly=True,
-        secure=False,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax"
     )
 
     response.delete_cookie(
         key="csrf_token",
         path="/",
-        secure=False,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax"
     )
 

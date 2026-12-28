@@ -193,7 +193,7 @@ def set_csrf_cookie(response: Response):
         key="csrf_token",
         value=csrf_token,
         httponly=False,
-        secure=False,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
         samesite="lax",
         max_age=604800,
         path="/"

@@ -1,0 +1,9 @@
+
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://academic-hub-bff.onrender.com/api/:path*"
+    }
+  ]
+}

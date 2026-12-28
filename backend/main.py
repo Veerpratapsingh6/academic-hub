@@ -62,8 +62,13 @@ async def csrf_protection(request: Request, call_next):
         origin = request.headers.get("origin")
 
         allowed_origins = {
-            "http://localhost:5173",
-        }
+                "http://localhost:5173",
+            }
+            
+        frontend_url = os.getenv("FRONTEND_URL", "").rstrip("/")
+            
+        if frontend_url:
+                allowed_origins.add(frontend_url)
 
         if origin not in allowed_origins:
             return JSONResponse(
